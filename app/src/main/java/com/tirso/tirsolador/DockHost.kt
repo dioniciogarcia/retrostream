@@ -96,7 +96,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         if(id<0 || !BuildConfig.PHONE) return false
         val d=requireNotNull(getSystemService(DisplayManager::class.java))
             .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.displayId==id && it.isValid && id!=windowManager.defaultDisplay.displayId } ?: return false
+            .firstOrNull { it.displayId==id && it.isValid && id!=host.windowManager.defaultDisplay.displayId } ?: return false
         var p:Presentation?=null
         try {
             val screen=presentation(d)
