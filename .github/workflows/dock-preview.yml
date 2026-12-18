@@ -15,20 +15,15 @@ jobs:
           mkdir photos
           python - <<'PY'
           import urllib.request as u, re, concurrent.futures as cf, html, hashlib
-          for n,url in {"ultimate2c":"https://www.8bitdo.com/images/2024/ultimate-2c-wireless/green.png","switchpro":"https://assets.nintendo.com/image/upload/f_png/ncom/en_US/products/accessories/nintendo-switch/controllers/pro-controllers/nintendo-switch-pro-controller/104888-nintendo-switch-pro-controller-black-angle-1200x675","xbox":"https://cms-assets.xboxservices.com/assets/ab/14/ab14542c-cd19-4d49-ad54-ebe80d458bc0.png","mint":"https://www.8bitdo.com/images/2024/ultimate-2c-wireless/pink.png"}.items():
+          def fetch(pair):
+              n,url=pair
               try:
-                  b=u.urlopen(url,timeout=12).read()
-                  print(n,len(b),b[:8],hashlib.sha256(b).hexdigest())
+                  req=u.Request(url,headers={'User-Agent':'Mozilla/5.0','Referer':'https://www.8bitdo.com/ultimate-2c-wireless-controller/' if '8bitdo' in url else url})
+                  b=u.urlopen(req,timeout=20).read()
+                  print('PNG',n,len(b),b[:8],hashlib.sha256(b).hexdigest())
                   if b[1:4]==b'PNG': open('photos/'+n+'.png','wb').write(b)
-              except Exception as e: print(n,e)
-          def check(url):
-              try:
-                  data=html.unescape(u.urlopen(u.Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=15).read().decode(errors='ignore'))
-                  links=list(dict.fromkeys(re.findall(r'''https://gmedia.playstation.com/[^"'<>\s?,]+''',data)))
-                  for a in links:
-                      if re.search(r'dualsense|controller|dualshock|ds4|ds5',a,re.I): print('SONY',a)
-              except Exception as e: print(url,e)
-          list(cf.ThreadPoolExecutor(4).map(check,['https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/','https://www.playstation.com/en-us/accessories/dualshock-4-wireless-controller/','https://www.playstation.com/en-us/accessories/dualsense-edge-wireless-controller/']))
+              except Exception as e: print('PNG',n,e)
+          list(cf.ThreadPoolExecutor(6).map(fetch,{"ultimate2c":"https://www.8bitdo.com/images/2024/ultimate-2c-wireless/green.png","switchpro":"https://assets.nintendo.com/image/upload/f_png/ncom/en_US/products/accessories/nintendo-switch/controllers/pro-controllers/nintendo-switch-pro-controller/104888-nintendo-switch-pro-controller-black-angle-1200x675","xbox":"https://cms-assets.xboxservices.com/assets/ab/14/ab14542c-cd19-4d49-ad54-ebe80d458bc0.png","mint":"https://www.8bitdo.com/images/2024/ultimate-2c-wireless/pink.png","dualshock":"https://gmedia.playstation.com/is/image/SIEPDC/dualshock-controller-product-thumbnail-01-en-14sep21?fmt=png-alpha&wid=640","ds4":"https://gmedia.playstation.com/is/image/SIEPDC/ps4-accessories-ds4-jet-black-screen-01-en-28oct20?fmt=png-alpha&wid=640","dualsense":"https://gmedia.playstation.com/is/image/SIEPDC/DualsenseController-White01-16x9-01-28feb26$en?fmt=png-alpha&wid=640","edge":"https://gmedia.playstation.com/is/image/SIEPDC/dualsense-edge-listing-thumb-01-en-23aug22?fmt=png-alpha&wid=640","edge2":"https://gmedia.playstation.com/is/image/SIEPDC/DualSense-Edge-image-block-01-en-24aug22?fmt=png-alpha&wid=640"}.items()))
           PY
       - uses: actions/upload-artifact@v4
         with:
