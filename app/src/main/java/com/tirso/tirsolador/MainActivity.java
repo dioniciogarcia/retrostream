@@ -1287,7 +1287,8 @@ public class MainActivity extends Activity {
     private void switchShelf() {
         final int generation=++shelfGeneration;
         sPage("Nintendo Switch");
-        LinearLayout group=sGroup("Peanuts Native");
+        LinearLayout group=sGroup("Peanuts Native 0.2.2");
+        sItem(group,"Abrir motor integrado","Preparar juegos, drivers y partidas","switch_engine",0xFFE60035,null,()->PeanutsShelf.openEngine(this));
         String folder=getSharedPreferences("dock",MODE_PRIVATE).getString("peanutsTree",null);
         sItem(group,"Carpeta Frontend",folder==null?"En Peanuts Native, usa Settings › Library › Add folder › Frontend. Elige aquí la misma carpeta desde el teléfono.":"Cambiar carpeta desde el teléfono","switch_folder",0xFFE60035,null,this::pickPeanutsFolder);
         if(folder==null) return;
@@ -2064,7 +2065,7 @@ public class MainActivity extends Activity {
         },"crash-report").start();
     }
     private void checkUpdates(){
-        if (getPackageName().endsWith(".dock5")) { Toast.makeText(this,"RetroStream Dock 5",Toast.LENGTH_SHORT).show(); return; }
+        if (getPackageName().endsWith(".dock6")) { Toast.makeText(this,"RetroStream Dock 6",Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this,T.t("Buscando actualizaciones…"),Toast.LENGTH_SHORT).show();
         new Thread(()->{
             try{

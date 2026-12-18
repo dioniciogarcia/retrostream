@@ -30,12 +30,16 @@ class PeanutsShelf : Activity() {
                 return names.entries.sortedBy { it.value.lowercase() }.associate { it.key to it.value }
 
         }
+        @JvmStatic fun openEngine(host:Activity) {
+            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity")) }
+                .onFailure { Toast.makeText(host,"Motor no disponible",Toast.LENGTH_LONG).show() }
+        }
         @JvmStatic fun launch(host:Activity,id:String) {
             if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return
-            val pkg="dev.nxnative.android.peanuts"
-            val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,pkg+".Launch").putExtra("title_id",id)
+            val pkg=host.packageName
+            val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,"dev.nxnative.android.FrontendLaunch").putExtra("title_id",id)
             runCatching { host.startActivity(i) }.onFailure {
-                Toast.makeText(host,"Instala una versión compatible de Peanuts Native.",Toast.LENGTH_LONG).show()
+                Toast.makeText(host,"No se pudo abrir el motor integrado.",Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -56,6 +60,7 @@ class PeanutsShelf : Activity() {
             setTextColor(Color.LTGRAY); textSize=16f; setPadding(0,18,0,18)
         }
         col.addView(message)
+        col.addView(button("Abrir motor integrado") { openEngine(this) })
         col.addView(button("Elegir carpeta Frontend") {
             val i=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -86,7 +91,7 @@ class PeanutsShelf : Activity() {
     private fun scan() {
         val task=++generation
         games.removeAllViews()
-        message.text="En Peanuts Native, elige Settings › Library › Add folder › Frontend. Selecciona aquí la misma carpeta para abrir juegos ya preparados en la app externa."
+        message.text="En Peanuts Native, elige Settings › Library › Add folder › Frontend. Selecciona aquí la misma carpeta para abrir juegos ya preparados en la motor integrado."
         val uri=Uri.parse(prefs.getString("peanutsTree",null) ?: return)
         message.text="Leyendo juegos…"
         Thread {
