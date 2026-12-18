@@ -21,7 +21,7 @@ def replace(old,new):
     if old not in t: raise RuntimeError("Missing expected Gradle line "+old)
     t=t.replace(old,new,1)
 replace("id 'com.android.application' version '8.13.2'", "id 'com.android.library' version '8.13.2'")
-replace('        applicationId nxApp ? "dev.nxnative.android.$nxAppId" : \'dev.nxnative.android\'', '        buildConfigField "String", "APPLICATION_ID", \'"com.tirso.retrostream.phone.dock6"\'')
+replace('        applicationId nxApp ? "dev.nxnative.android.$nxAppId" : \'dev.nxnative.android\'', '        buildConfigField "String", "APPLICATION_ID", \'"com.tirso.retrostream.phone.dock7"\'')
 replace('        versionCode nxVersionCode', '        buildConfigField "int", "VERSION_CODE", "$nxVersionCode"')
 replace('        versionName nxVersion', '''        buildConfigField 'String', 'VERSION_NAME', '"'+nxVersion+'"' ''')
 t=re.sub(r"(?ms)^    signingConfigs \{.*?^    \}\n","",t)
@@ -56,7 +56,7 @@ for manifest in (app/"src/main/AndroidManifest.xml",app/"src/ondevice/AndroidMan
         # Explicit same-package entry point keeps the Peanuts home in its own task.
         for element in application.findall("activity"):
             if element.get(a("name"))=="dev.nxnative.android.MainActivity":
-                element.set(a("taskAffinity"),"com.tirso.retrostream.phone.dock6.peanuts")
+                element.set(a("taskAffinity"),"com.tirso.retrostream.phone.dock7.peanuts")
     else:
         for element in application:
             val=element.get(a("name"),"")

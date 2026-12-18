@@ -47,15 +47,23 @@ jobs:
           mkdir -p ~/.android
           keytool -genkeypair -keystore ~/.android/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -storepass android -keypass android -dname "CN=RetroStream Dock Preview"
       - name: Build combined APK
-        run: gradle --no-daemon :app:assemblePhoneDebug
+        env:
+          TIRSO_TELEGRAM_API_HASH: ${{ secrets.TIRSO_TELEGRAM_API_HASH }}
+        run: |
+          if [[ "$TIRSO_TELEGRAM_API_HASH" =~ ^[a-fA-F0-9]{32}$ ]]; then
+            echo 'TirsoDrive API hash configured from CI secret'
+          else
+            echo '::warning::TirsoDrive API hash missing or invalid; user can configure it on the device'
+          fi
+          gradle --no-daemon :app:assemblePhoneDebug
       - name: Verify combined package
         run: |
           apk=app/build/outputs/apk/phone/debug/app-phone-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.dock6'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.dock7'"
           python tools/peanuts/verify.py "$apk"
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: RetroStream-Dock-6
+          name: RetroStream-Dock-7
           path: app/build/outputs/apk/phone/debug/*.apk

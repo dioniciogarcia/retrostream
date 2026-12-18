@@ -339,6 +339,12 @@ class PhoneActivity : Activity() {
         val limit = LinearLayout.LayoutParams(minOf(dp(420), dock.metrics.widthPixels - dp(48)), -2)
         box.layoutParams = limit
         when (stage) {
+            TirsoDrive.Stage.CONFIG -> {
+                box.addView(tv(T.t("Esta instalación necesita el API hash de TirsoDrive. Se guarda cifrado en este dispositivo."), 14f, p.muted))
+                val hash = field("API hash", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+                box.addView(hash, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                box.addView(button(T.t("Guardar y conectar"), "w_config", true) { val value = hash.text.toString().trim(); hash.text.clear(); drive.configureHash(value) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            }
             TirsoDrive.Stage.CODE -> {
                 box.addView(tv(T.t("Escribe el código que Telegram envió a tu app de Telegram."), 14f, p.muted))
                 val code = field(T.t("Código"), InputType.TYPE_CLASS_NUMBER)
@@ -383,6 +389,8 @@ class PhoneActivity : Activity() {
         }
         if (drive.error.isNotEmpty()) box.addView(tv(drive.error, 13f, 0xFFFF8A9A.toInt()).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, 0) })
         else if (drive.status.isNotEmpty()) box.addView(tv(drive.status, 12f, p.muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) })
+        if (stage == TirsoDrive.Stage.ERROR || drive.error.isNotEmpty() && stage != TirsoDrive.Stage.CONFIG) box.addView(button(T.t("Reintentar conexión"), "w_retry") { if (phoneTab) drive.retry() else drive.useQr() })
+        if (stage == TirsoDrive.Stage.ERROR || drive.error.isNotEmpty() && stage != TirsoDrive.Stage.CONFIG) box.addView(button(T.t("Revisar configuración"), "w_repair") { drive.showConfig() })
         col.addView(button(T.t("Omitir y usar solo juegos del teléfono"), "w_skip") { drive.skip(); go("home") },
             LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(24) })
         root.addView(scroll(col))

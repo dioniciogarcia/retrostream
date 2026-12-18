@@ -49,7 +49,9 @@ final class TirsoDrive {
     long accountId;
     private int generation;
     private int clientGeneration;
-    private boolean starting,logoutRequested,restartRequested,parametersSent,qrRequested;
+    private boolean starting,logoutRequested,restartRequested,parametersSent,qrRequested,pendingQr;
+    private final Runnable authTimeout=()->{if(stage==Stage.CONNECTING){qrRequested=false;stage=Stage.ERROR;error=T.t("Telegram tardó demasiado en responder. Comprueba la conexión y vuelve a intentar.");publish(false);}};
+    private void watchAuth(){main.removeCallbacks(authTimeout);main.postDelayed(authTimeout,45000);}
     private int lastDownloadPercent=-1;
     private final java.util.LinkedHashSet<Console> refreshQueue=new java.util.LinkedHashSet<>();
     private final Set<Integer> deletingFiles=new HashSet<>();
@@ -70,6 +72,7 @@ final class TirsoDrive {
     private String hash() throws Exception {
         String local=secrets.get("apiHash");return local.isEmpty()?BuildConfig.TELEGRAM_API_HASH.trim():local;
     }
+    void showConfig(){stage=Stage.CONFIG;error="";publish(false);}
     void configureHash(String hash){
         if(!validHash(hash)){error=T.t("El API hash debe tener 32 caracteres hexadecimales.");publish(false);return;}
         try{
@@ -80,9 +83,9 @@ final class TirsoDrive {
     }
     void start(){
         if(client!=null){retry();return;}if(starting)return;
-        try{if(!validHash(hash())){stage=Stage.CONFIG;status=T.t("Configura TirsoDrive para generar el QR");publish(false);return;}}
+        try{if(!validHash(hash())){stage=Stage.CONFIG;status=T.t("Configura TirsoDrive para generar el QR");error=T.t("Falta el API hash de TirsoDrive en esta instalación.");publish(false);return;}}
         catch(Exception e){stage=Stage.ERROR;error=T.t("No se pudo abrir la configuración cifrada. Revisa las credenciales en Ajustes.");publish(false);return;}
-        starting=true;parametersSent=false;qrRequested=false;stage=Stage.CONNECTING;status=T.t("Conectando con Telegram…");publish(false);
+        starting=true;parametersSent=false;qrRequested=false;stage=Stage.CONNECTING;status=T.t("Conectando con Telegram…");watchAuth();publish(false);
         new Thread(()->{
             try{
                 System.loadLibrary("tdjni");
@@ -120,7 +123,7 @@ final class TirsoDrive {
         if(phoneAttempt){phoneAttempt=false;stage=Stage.PHONE;status=T.t("Inicia sesión con tu número de Telegram");}
         publish(false);
     }
-    void retry(){if(client==null){start();return;}error="";send(new TdApi.GetAuthorizationState(),this::authorization);}
+    void retry(){if(client==null){start();return;}error="";if(stage==Stage.ERROR){qrRequested=false;parametersSent=false;}send(new TdApi.GetAuthorizationState(),this::authorization);}
     private void update(TdApi.Object object){
         if(object instanceof TdApi.UpdateAuthorizationState)authorization(((TdApi.UpdateAuthorizationState)object).authorizationState);
         else if(object instanceof TdApi.UpdateNewChat){TdApi.Chat c=((TdApi.UpdateNewChat)object).chat;chats.put(c.id,c);}
@@ -158,18 +161,18 @@ final class TirsoDrive {
                 p.filesDirectory=new File(context.getFilesDir(),"telegram/files").getAbsolutePath();p.databaseEncryptionKey=secrets.databaseKey();
                 p.useFileDatabase=true;p.useChatInfoDatabase=true;p.useMessageDatabase=true;p.useSecretChats=false;
                 p.apiId=BuildConfig.TELEGRAM_API_ID;p.apiHash=hash();p.systemLanguageCode="es";p.deviceModel=android.os.Build.MODEL;
-                p.systemVersion=android.os.Build.VERSION.RELEASE;p.applicationVersion=BuildConfig.VERSION_NAME;checked(p);
+                p.systemVersion=android.os.Build.VERSION.RELEASE;p.applicationVersion=BuildConfig.VERSION_NAME;send(p,r->{if(r instanceof TdApi.Error){parametersSent=false;stage=Stage.ERROR;fail((TdApi.Error)r);}});
             }catch(Exception e){stage=Stage.ERROR;error=T.t("No se pudo preparar el almacenamiento seguro de Telegram.");}
         }else if(object instanceof TdApi.AuthorizationStateWaitPhoneNumber&&pendingPhone!=null){
             // The number was typed while the QR was showing: Telegram had to start over first, now it is sent.
-            String n=pendingPhone;pendingPhone=null;qrRequested=true;phoneAttempt=true;stage=Stage.CONNECTING;status=T.t("Enviando el código…");
+            String n=pendingPhone;pendingPhone=null;pendingQr=false;phoneAttempt=true;stage=Stage.CONNECTING;status=T.t("Enviando el código…");watchAuth();
             sendPhone(n);
         }else if(object instanceof TdApi.AuthorizationStateWaitPhoneNumber){
             // Phone app: you choose phone number or QR (a phone can't scan its own screen). TV: QR straight away.
-            if(BuildConfig.PHONE&&!qrRequested){stage=Stage.PHONE;status=T.t("Inicia sesión con tu número de Telegram");return;}
-            if(qrRequested)return;qrRequested=true;stage=Stage.CONNECTING;status=T.t("Generando código QR…");checked(new TdApi.RequestQrCodeAuthentication(new long[0]));
+            if(BuildConfig.PHONE&&!pendingQr&&!qrRequested){stage=Stage.PHONE;status=T.t("Inicia sesión con tu número de Telegram");publish(false);return;}
+            if(qrRequested)return;requestQr();
         }else if(object instanceof TdApi.AuthorizationStateWaitOtherDeviceConfirmation){
-            stage=Stage.QR;status=T.t("Escanea el QR desde Telegram en tu teléfono");qrLink=((TdApi.AuthorizationStateWaitOtherDeviceConfirmation)object).link;
+            pendingQr=false;stage=Stage.QR;status=T.t("Escanea el QR desde Telegram en tu teléfono");qrLink=((TdApi.AuthorizationStateWaitOtherDeviceConfirmation)object).link;
         }else if(object instanceof TdApi.AuthorizationStateWaitPassword){stage=Stage.PASSWORD;qrLink="";status=T.t("Tu cuenta requiere la contraseña de verificación en dos pasos");
         }else if(object instanceof TdApi.AuthorizationStateWaitCode){phoneAttempt=false;stage=Stage.CODE;qrLink="";status=T.t("Telegram solicita un código de verificación");
         }else if(object instanceof TdApi.AuthorizationStateReady){
@@ -197,7 +200,7 @@ final class TirsoDrive {
     private String pendingPhone;
     private boolean phoneRestarted;
     void phoneNumber(String number){
-        String n=number.replaceAll("[^0-9+]","");error="";phoneAttempt=true;stage=Stage.CONNECTING;status=T.t("Enviando el código…");publish(false);
+        String n=number.replaceAll("[^0-9+]","");error="";pendingQr=false;phoneAttempt=true;stage=Stage.CONNECTING;status=T.t("Enviando el código…");watchAuth();publish(false);
         if(client==null){pendingPhone=n;phoneRestarted=false;start();return;}
         // Telegram only takes a number in some steps: ask which step it is in first.
         send(new TdApi.GetAuthorizationState(),st->{
@@ -222,7 +225,21 @@ final class TirsoDrive {
         });
     }
     /** Switches to the QR code (scan it from Telegram on another phone). */
-    void useQr(){error="";qrRequested=true;stage=Stage.CONNECTING;status=T.t("Generando código QR…");publish(false);checked(new TdApi.RequestQrCodeAuthentication(new long[0]));}
+    void useQr(){
+        if(stage==Stage.ERROR)qrRequested=false;
+        error="";pendingQr=true;pendingPhone=null;phoneAttempt=false;stage=Stage.CONNECTING;status=T.t("Generando código QR…");watchAuth();publish(false);
+        if(client==null){start();return;}
+        send(new TdApi.GetAuthorizationState(),st->{
+            if(st instanceof TdApi.AuthorizationStateWaitPhoneNumber){if(!qrRequested)requestQr();}
+            else if(st instanceof TdApi.AuthorizationStateWaitOtherDeviceConfirmation){pendingQr=false;authorization(st);}
+            else if(st instanceof TdApi.AuthorizationStateWaitCode||st instanceof TdApi.AuthorizationStateWaitPassword){restartRequested=true;checked(new TdApi.Close());}
+            else if(st instanceof TdApi.Error){pendingQr=false;stage=Stage.ERROR;fail((TdApi.Error)st);}
+        });
+    }
+    private void requestQr(){
+        pendingQr=false;qrRequested=true;stage=Stage.CONNECTING;status=T.t("Generando código QR…");watchAuth();publish(false);
+        send(new TdApi.RequestQrCodeAuthentication(new long[0]),r->{if(r instanceof TdApi.Error){qrRequested=false;stage=Stage.ERROR;fail((TdApi.Error)r);}});
+    }
     void code(String code){error="";checked(new TdApi.CheckAuthenticationCode(code));}
     void logout(){
         stage=Stage.CONNECTING;status=T.t("Cerrando sesión…");
