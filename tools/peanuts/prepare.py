@@ -22,7 +22,8 @@ def replace(old,new):
     t=t.replace(old,new,1)
 replace("id 'com.android.application' version '8.13.2'", "id 'com.android.library' version '8.13.2'")
 replace('        applicationId nxApp ? "dev.nxnative.android.$nxAppId" : \'dev.nxnative.android\'', '        buildConfigField "String", "APPLICATION_ID", \'"com.tirso.retrostream.phone.dock6"\'')
-t=re.sub(r'(?m)^        versionCode nxVersionCode\s*
+replace('        versionCode nxVersionCode', '        buildConfigField "int", "VERSION_CODE", "$nxVersionCode"')
+replace('        versionName nxVersion', '''        buildConfigField 'String', 'VERSION_NAME', '"'+nxVersion+'"' ''')
 t=re.sub(r"(?ms)^    signingConfigs \{.*?^    \}\n","",t)
 t=re.sub(r"(?m)^            signingConfig nxRelease.*\n","",t)
 t=re.sub(r"(?m)^            debuggable !nxRelease.*\n","",t)
