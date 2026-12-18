@@ -247,7 +247,7 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
         }
     }
     private fun controllers() {
-        val list=InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }.filter {
+        val list=InputDevice.getDeviceIds().asList().mapNotNull { InputDevice.getDevice(it) }.filter {
             !it.isVirtual && (it.supportsSource(InputDevice.SOURCE_GAMEPAD) || it.supportsSource(InputDevice.SOURCE_JOYSTICK))
         }
         val profiles=ControllerProfiles(this)
