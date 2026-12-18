@@ -99,7 +99,7 @@ class PhoneActivity : Activity() {
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         library = Library(this); artwork = Artwork(this); drive = TirsoDrive.get(this)
         root = FrameLayout(this)
-        if (!dock.mount(root,intent.getIntExtra("dockDisplay",-1))) setContentView(root)
+        dock.library(root) { render() }
         state?.let {
             page = it.getString("page", "home"); source = it.getString("source", "all"); query = it.getString("query", "")
             console = runCatching { Console.valueOf(it.getString("console", "")) }.getOrNull()
@@ -143,9 +143,9 @@ class PhoneActivity : Activity() {
         if (isFinishing) { drive.releaseAll(); TemporaryRoms.purge(applicationContext) }
         super.onDestroy()
     }
-    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); render() }
+    override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); render(); dock.rotate() }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i)
-        if (i.getIntExtra("dockDisplay",-1)!=dock.displayId) recreate() else playFromShortcut() }
+        if(i.hasExtra("play_game")) playFromShortcut() }
 
     private fun onDrive(catalog: Boolean) {
         if (catalog) { library = Library(this); scrape() }
@@ -1678,6 +1678,10 @@ class PhoneActivity : Activity() {
     private fun themeKey(): String = when (themeName()) { "GBA clásico" -> "gba"; "Mosaico" -> "tiles"; "Consola completa" -> "console"; else -> "midnight" }
 
     private fun settingsPage() = page(T.t("Ajustes")) { col ->
+        if(BuildConfig.PHONE) {
+            val output=group(col,"RetroStream Dock")
+            row(output,"Dock Mode","HDMI  ·  Panel  ·  Pantalla negra","s_dock",0xffe60035.toInt()) { dock.settings() }
+        }
         val a = group(col, T.t("Apariencia"))
         row(a, T.t("Tema"), T.t(themeName()), "s_theme", 0xFF7A4DFF.toInt()) {
             val themes = arrayOf("Consola completa", "Moderno", "Mosaico", "GBA clásico")
@@ -2120,6 +2124,7 @@ class PhoneActivity : Activity() {
     }
 
     override fun onBackPressed() {
+        if(dock.closePreview()) return
         when (page) {
             "welcome" -> { if (drive.stage != TirsoDrive.Stage.READY) drive.skip(); go("home") }
             "loading" -> cancelLoading()
