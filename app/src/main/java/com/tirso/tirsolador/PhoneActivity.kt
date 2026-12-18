@@ -86,9 +86,10 @@ class PhoneActivity : Activity() {
     private var lastFocus = ""
     private val driveListener = TirsoDrive.Listener { catalog -> onDrive(catalog) }
 
-    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Float) = (v * dock.metrics.density).toInt()
     private fun dp(v: Int) = dp(v.toFloat())
-    private val landscape get() = resources.displayMetrics.widthPixels > resources.displayMetrics.heightPixels
+    private val dock by lazy { DockPanel(this) }
+    private val landscape get() = dock.metrics.widthPixels > dock.metrics.heightPixels
 
     // ------------------------------------------------------------------ lifecycle
     override fun onCreate(state: Bundle?) {
@@ -97,7 +98,8 @@ class PhoneActivity : Activity() {
         TemporaryRoms.sweep(this)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         library = Library(this); artwork = Artwork(this); drive = TirsoDrive.get(this)
-        root = FrameLayout(this); setContentView(root)
+        root = FrameLayout(this)
+        if (!dock.mount(root,intent.getIntExtra("dockDisplay",-1))) setContentView(root)
         state?.let {
             page = it.getString("page", "home"); source = it.getString("source", "all"); query = it.getString("query", "")
             console = runCatching { Console.valueOf(it.getString("console", "")) }.getOrNull()
@@ -118,8 +120,8 @@ class PhoneActivity : Activity() {
         out.putString("console", console?.name ?: ""); out.putString("game", selected?.id ?: "")
     }
 
-    override fun onStart() { super.onStart(); drive.appVisible(true) }
-    override fun onStop() { drive.appVisible(false); super.onStop() }
+    override fun onStart() { super.onStart(); dock.resume(); drive.appVisible(true) }
+    override fun onStop() { dock.stop(); drive.appVisible(false); super.onStop() }
     override fun onResume() {
         super.onResume()
         drive.attach(driveListener); drive.inMenu()
@@ -136,12 +138,14 @@ class PhoneActivity : Activity() {
     private val syncRedraw = Runnable { if (!isFinishing) { library = Library(this); render() } }
     override fun onPause() { Sync.unwatch(syncRedraw); stopPolling(); super.onPause() }
     override fun onDestroy() {
+        dock.release()
         drive.detach(driveListener); artwork.close()
         if (isFinishing) { drive.releaseAll(); TemporaryRoms.purge(applicationContext) }
         super.onDestroy()
     }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); render() }
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i); playFromShortcut() }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); setIntent(i)
+        if (i.getIntExtra("dockDisplay",-1)!=dock.displayId) recreate() else playFromShortcut() }
 
     private fun onDrive(catalog: Boolean) {
         if (catalog) { library = Library(this); scrape() }
@@ -270,7 +274,7 @@ class PhoneActivity : Activity() {
         }
         if (page == "home" || page == "library" || page == "detail" || page == "consoles") miniPlayer()?.let { bar ->
             (root.getChildAt(0) as? ViewGroup)?.let { it.clipToPadding = false; it.setPadding(it.paddingLeft, it.paddingTop, it.paddingRight, maxOf(it.paddingBottom, dp(84))) }
-            root.addView(bar, FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels - dp(20), dp(560)), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12) })
+            root.addView(bar, FrameLayout.LayoutParams(minOf(dock.metrics.widthPixels - dp(20), dp(560)), -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12) })
         }
         root.post {
             val target = if (lastFocus.isEmpty()) null else root.findViewWithTag<View>(lastFocus)
@@ -290,7 +294,7 @@ class PhoneActivity : Activity() {
         if (back) row.addView(icon("back", T.t("Volver"), "back") { onBackPressed() })
         row.addView(tv(title, if (style == "tiles") 22f else 20f, p.text, bold = true).apply {
             setSingleLine(); ellipsize = TextUtils.TruncateAt.END; setPadding(dp(6), 0, dp(4), 0)
-            maxWidth = resources.displayMetrics.widthPixels - dp(if (back) 304 else 264) },
+            maxWidth = dock.metrics.widthPixels - dp(if (back) 304 else 264) },
             LinearLayout.LayoutParams(-2, -2))
         row.addView(icon("search", T.t("Buscar juegos"), "h_search") { search() })
         row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -332,7 +336,7 @@ class PhoneActivity : Activity() {
         col.addView(tv(T.t("Inicia sesión con Telegram"), 15f, p.muted).apply { setPadding(0, dp(4), 0, dp(18)) })
         val box = vertical(); box.layoutParams = LinearLayout.LayoutParams(-1, -2)
         col.addView(box)
-        val limit = LinearLayout.LayoutParams(minOf(dp(420), resources.displayMetrics.widthPixels - dp(48)), -2)
+        val limit = LinearLayout.LayoutParams(minOf(dp(420), dock.metrics.widthPixels - dp(48)), -2)
         box.layoutParams = limit
         when (stage) {
             TirsoDrive.Stage.CODE -> {
@@ -403,10 +407,10 @@ class PhoneActivity : Activity() {
             row.addView(tv(if (s.chatId == 0L) s.issue else s.title + (if (n != null) " · $n" else ""), 12f, if (s.chatId == 0L) p.muted else p.text).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
                 LinearLayout.LayoutParams(0, -2, 1.2f))
             control(row, "src_${c.name}", p.surface) { chooseSource(c) }
-            col.addView(row, LinearLayout.LayoutParams(minOf(dp(520), resources.displayMetrics.widthPixels - dp(32)), -2).apply { topMargin = dp(6) })
+            col.addView(row, LinearLayout.LayoutParams(minOf(dp(520), dock.metrics.widthPixels - dp(32)), -2).apply { topMargin = dp(6) })
         }
         if (drive.error.isNotEmpty()) col.addView(tv(drive.error, 13f, 0xFFFF8A95.toInt()).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(12), dp(8), 0) })
-        val w = minOf(dp(520), resources.displayMetrics.widthPixels - dp(32))
+        val w = minOf(dp(520), dock.metrics.widthPixels - dp(32))
         if (drive.discovering || drive.syncing) {
             col.addView(button(T.t("Cancelar actualización"), "w_cancel") { drive.cancelSync() }, LinearLayout.LayoutParams(w, -2).apply { topMargin = dp(18) })
         } else {
@@ -907,7 +911,7 @@ class PhoneActivity : Activity() {
         col.addView(tv(g.console.title + " · Telegram", 13f, p.muted).apply { setPadding(0, dp(4), 0, dp(18)) })
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); bar.max = 1000
         bar.progressDrawable?.setTint(p.primary)
-        col.addView(bar, LinearLayout.LayoutParams(minOf(dp(420), resources.displayMetrics.widthPixels - dp(48)), dp(8)))
+        col.addView(bar, LinearLayout.LayoutParams(minOf(dp(420), dock.metrics.widthPixels - dp(48)), dp(8)))
         val status = tv(T.t("Preparando tu juego…"), 13f, p.text).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }
         col.addView(status)
         progressBar = bar; progressText = status
@@ -962,7 +966,7 @@ class PhoneActivity : Activity() {
         }
         library.addRecent(g)
         val cls = if (Console.ownProcess(g.console)) GameActivityN64::class.java else GameActivity::class.java
-        val intent = Intent(this, cls).putExtra("rom", path).putExtra("filename", g.fileName).putExtra("title", g.title)
+        val intent = Intent(this, cls).putExtra("dockDisplay",dock.displayId).putExtra("rom", path).putExtra("filename", g.fileName).putExtra("title", g.title)
             .putExtra("description", g.description).putExtra("console", g.console.name).putExtra("cover", g.coverName)
             .putExtra("gameid", g.id).putExtra("meta", GameMeta.info(this, g).toString()).putExtra("fileId", g.fileId).putExtra("account", g.telegramAccount)
         if (parts != null) intent.putExtra("parts", parts)
@@ -1139,7 +1143,7 @@ class PhoneActivity : Activity() {
         dialog.window?.let { w ->
             w.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
             w.setGravity(Gravity.BOTTOM)
-            w.setLayout(minOf(resources.displayMetrics.widthPixels, dp(560)), ViewGroup.LayoutParams.WRAP_CONTENT)
+            w.setLayout(minOf(dock.metrics.widthPixels, dp(560)), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         dialog.show()
         RemoteClient.discover(this) { devices ->
@@ -1641,7 +1645,7 @@ class PhoneActivity : Activity() {
         top.addView(tv(title, 20f, p.text, bold = true).apply { setPadding(dp(6), 0, 0, 0); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
         outer.addView(top)
         val col = vertical(); col.setPadding(dp(14), 0, dp(14), dp(24))
-        val limit = if (landscape) minOf(resources.displayMetrics.widthPixels - dp(28), dp(760)) else -1
+        val limit = if (landscape) minOf(dock.metrics.widthPixels - dp(28), dp(760)) else -1
         val wrap = FrameLayout(this); wrap.addView(col, FrameLayout.LayoutParams(limit, -2, Gravity.CENTER_HORIZONTAL))
         body(col)
         outer.addView(scroll(wrap), LinearLayout.LayoutParams(-1, 0, 1f))
@@ -2127,10 +2131,34 @@ class PhoneActivity : Activity() {
                 .setPositiveButton(T.t("Salir")) { _, _ -> finish() }.setNegativeButton(T.t("Cancelar"), null).show()
         }
     }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (dock.active) {
+            val direction = when(event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT
+                KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT
+                KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP
+                KeyEvent.KEYCODE_DPAD_DOWN -> View.FOCUS_DOWN
+                else -> 0
+            }
+            if(direction!=0 || event.keyCode in listOf(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_BUTTON_A)) {
+                if(event.action==KeyEvent.ACTION_DOWN) {
+                    val old=root.findFocus()
+                    if(direction==0) {
+                        if(event.repeatCount==0) (old ?: firstFocusable(root))?.performClick()
+                    } else {
+                        val next=if(old==null) firstFocusable(root) else old.focusSearch(direction)
+                        next?.requestFocusFromTouch()
+                    }
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         when (keyCode) {
             KeyEvent.KEYCODE_BUTTON_B -> { onBackPressed(); return true }
-            KeyEvent.KEYCODE_BUTTON_A -> { if (event.repeatCount == 0) currentFocus?.performClick(); return true }
+            KeyEvent.KEYCODE_BUTTON_A -> { if (event.repeatCount == 0) (if(dock.active) root.findFocus() ?: firstFocusable(root) else currentFocus)?.performClick(); return true }
             KeyEvent.KEYCODE_BUTTON_Y -> { if (page == "home" || page == "library") { search(); return true } }
             KeyEvent.KEYCODE_BUTTON_X -> {
                 val g = selected

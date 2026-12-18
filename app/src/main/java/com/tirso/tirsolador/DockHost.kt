@@ -8,15 +8,48 @@ import android.hardware.display.DisplayManager
 import android.os.*
 import android.view.*
 import android.widget.*
-import java.lang.ref.WeakReference
 import java.util.Locale
 
-/** The console runs in its own Android task. Only this window is dimmed. */
+
 class DockHost : Activity(), DisplayManager.DisplayListener {
     private val dm by lazy { requireNotNull(getSystemService(DisplayManager::class.java)) }
+    private val panel by lazy { DockPanel(this) }
+    private var visible=false
+    override fun onCreate(state:Bundle?) {
+        super.onCreate(state)
+        dm.registerDisplayListener(this,null)
+        detect(state==null)
+    }
+    private fun detect(auto:Boolean) {
+        val tv=dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull {
+            it.isValid && it.displayId!=Display.DEFAULT_DISPLAY && it.displayId!=windowManager.defaultDisplay.displayId &&
+                it.flags and Display.FLAG_PRIVATE==0
+        }
+        panel.menu(tv)
+        if(auto && tv!=null && getSharedPreferences("dock",MODE_PRIVATE).getBoolean("auto",false)) panel.launchTV()
+    }
+    override fun onDisplayAdded(id:Int) = detect(visible)
+    override fun onDisplayRemoved(id:Int) = detect(false)
+    override fun onDisplayChanged(id:Int) { if(panel.tv?.displayId!=id) detect(false) }
+    override fun onStart() { super.onStart(); visible=true; panel.resume() }
+    override fun onStop() { visible=false; panel.stop(); super.onStop() }
+    override fun onDestroy() { dm.unregisterDisplayListener(this); panel.stop(); super.onDestroy() }
+    override fun onBackPressed() { if(panel.preview) panel.menu() else super.onBackPressed() }
+}
+
+/** Keep the activity on the phone. Only the content view goes into the HDMI window. */
+internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
+    private val window get()=host.window
+    private fun setContentView(v:View)=host.setContentView(v)
+    private var output:Presentation?=null
+    private var test:Presentation?=null
+    var preview=false
+    val active get()=output!=null
+    val metrics get()=output?.context?.resources?.displayMetrics ?: resources.displayMetrics
+    val displayId get()=output?.display?.displayId ?: -1
     private val prefs by lazy { getSharedPreferences("dock", MODE_PRIVATE) }
     private val ui = Handler(Looper.getMainLooper())
-    private var tv: Display? = null
+    var tv: Display? = null
     private var launched = false
     private var visible = false
     private var dark = false
@@ -31,82 +64,85 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
     private lateinit var pads: LinearLayout
     private var signature = ""
     private var game = ""
-    private val report = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            if (i.getIntExtra("display", -1) != tv?.displayId) return
-            game = i.getStringExtra("title").orEmpty()
-            if (i.getBooleanExtra("exit", false)) reset()
-        }
-    }
 
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
-        val filter = IntentFilter("$packageName.DOCK_STATUS")
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(report, filter, RECEIVER_NOT_EXPORTED)
-        else registerReceiver(report, filter, "$packageName.DOCK_EVENTS", null)
-        dm.registerDisplayListener(this, ui)
-        detect()
-        if (tv != null && prefs.getBoolean("auto", false)) launchTV()
+    fun launchTV() {
+        val d=tv ?: return
+        host.startActivity(Intent(host,PhoneActivity::class.java)
+            .putExtra("dockDisplay",d.displayId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
     }
-
-    private fun detect() {
-        if (launched && tv?.isValid == true) return
-        tv = dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-            .firstOrNull { it.isValid && it.displayId != Display.DEFAULT_DISPLAY &&
-                it.displayId != windowManager.defaultDisplay.displayId &&
-                it.flags and Display.FLAG_PRIVATE == 0 }
-        menu()
+    private fun presentation(d:Display)=Presentation(host,d,android.R.style.Theme_Material_NoActionBar_Fullscreen).apply {
+        window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
-    override fun onDisplayAdded(id: Int) {
-        if (!launched) {
-            detect()
-            if (visible && tv?.displayId == id && prefs.getBoolean("auto",false)) launchTV()
-        }
+    private fun error(e:RuntimeException) {
+        val msg="HDMI · "+e.javaClass.simpleName+"\n"+e.message.orEmpty().take(220)
+        if(!host.isFinishing && !host.isDestroyed) AlertDialog.Builder(host).setTitle("Salida de video").setMessage(msg).setPositiveButton("OK",null).show()
     }
-    override fun onDisplayRemoved(id: Int) { if (tv?.displayId == id) reset() }
-    override fun onDisplayChanged(id: Int) { if (!launched) detect() }
-    private fun reset() {
-        ui.removeCallbacks(hide)
-        ui.removeCallbacks(tick)
-        game = ""
-        launched = false
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        detect()
-    }
-    override fun onStart() {
-        super.onStart()
-        visible = true
-        if (launched) { if (dark) black() else dashboard() }
-    }
-    override fun onStop() {
-        visible = false
-        ui.removeCallbacks(hide)
-        ui.removeCallbacks(tick)
-        super.onStop()
-    }
-    override fun onDestroy() {
-        dm.unregisterDisplayListener(this)
-        unregisterReceiver(report)
-        ui.removeCallbacksAndMessages(null)
-        super.onDestroy()
-    }
-    private fun launchTV() {
-        val d = tv ?: return
-        val intent = Intent(this, PhoneActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun testTV() {
+        val d=tv ?: return
         try {
-            val options = ActivityOptions.makeBasic().setLaunchDisplayId(d.displayId)
-            startActivity(intent, options.toBundle())
-            started = SystemClock.elapsedRealtime()
-            launched = true
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            if (prefs.getBoolean("black",true)) black() else dashboard()
-        } catch (e: RuntimeException) {
-            reset()
-            Toast.makeText(this,"Android no permitió abrir la biblioteca en esta pantalla.",Toast.LENGTH_LONG).show()
+            val p=presentation(d)
+            p.setContentView(TextView(p.context).apply {
+                gravity=Gravity.CENTER; setBackgroundColor(0xff092e3c.toInt()); setTextColor(0xff72efbe.toInt())
+                textSize=36f; text="RetroStream\nTV  •  02"
+            })
+            p.show(); test=p
+            AlertDialog.Builder(host).setTitle("Teléfono  •  01")
+                .setMessage("La pantalla externa debe mostrar TV  •  02 sobre un fondo azul.")
+                .setPositiveButton("Cerrar prueba",null).setOnDismissListener { p.dismiss(); test=null }.show()
+        } catch(e:RuntimeException) { error(e) }
+    }
+    fun mount(content:View, id:Int, title:String=""):Boolean {
+        if(id<0 || !BuildConfig.PHONE) return false
+        val d=requireNotNull(getSystemService(DisplayManager::class.java))
+            .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .firstOrNull { it.displayId==id && it.isValid && id!=windowManager.defaultDisplay.displayId } ?: return false
+        var p:Presentation?=null
+        try {
+            val screen=presentation(d)
+            p=screen
+            screen.setContentView(content)
+            screen.setOnDismissListener {
+                if(output===screen && !host.isDestroyed && !host.isFinishing) {
+                    release()
+                    (content.parent as? ViewGroup)?.removeView(content)
+                    host.setContentView(content)
+                    content.requestLayout()
+                    Toast.makeText(host,"HDMI desconectado",Toast.LENGTH_SHORT).show()
+                }
+            }
+            screen.show()
+            output=screen
+        } catch(e:RuntimeException) {
+            p?.dismiss()
+            (content.parent as? ViewGroup)?.removeView(content)
+            ui.post { error(e) }
+            return false
+        }
+        tv=d; game=title; launched=true; started=SystemClock.elapsedRealtime()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if(prefs.getBoolean("black",true)) black() else dashboard()
+        return true
+    }
+    fun resume() {
+        visible=true
+        output?.let { if(it.display.isValid) it.show() }
+        if((active || preview) && !dark) { ui.removeCallbacks(tick); ui.post(tick); schedule() }
+    }
+    fun stop() {
+        visible=false; test?.dismiss(); test=null
+        output?.hide()
+        ui.removeCallbacksAndMessages(null)
+    }
+    fun release() {
+        val p=output; output=null
+        p?.dismiss()
+        ui.removeCallbacksAndMessages(null)
+        if(launched) {
+            launched=false; brightness(-1f)
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
-
     private fun dp(v:Int) = (v * resources.displayMetrics.density).toInt()
     private fun brightness(value:Float) {
         window.attributes = window.attributes.apply { screenBrightness = value }
@@ -151,16 +187,20 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
             setOnClickListener { block() }
         },-1,dp(58))
     }
-    private fun menu() {
+    fun menu(display:Display?=tv) {
+        tv=display; preview=false; ui.removeCallbacks(tick)
         page()
         label("RetroStream",29,Color.WHITE)
-        label("DOCK MODE   /   PRUEBA",13,0xff82b1ff.toInt())
+        label("DOCK 2   /   HDMI",13,0xff82b1ff.toInt())
         label(tv?.let { it.name + "   ·   " + it.mode.physicalWidth+" × "+it.mode.physicalHeight }
             ?: "Conecta el HDMI. Si Android solo duplica la pantalla, puedes jugar en modo normal.")
-        if (tv != null) action("Abrir biblioteca en la TV") { launchTV() }
+        if (tv != null) {
+            action("Probar HDMI · 01 / 02") { testTV() }
+            action("Abrir biblioteca en la TV") { launchTV() }
+        }
         action("Abrir RetroStream en el teléfono") {
             startActivity(Intent(this,PhoneActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            finish()
+            host.finish()
         }
         action("Nintendo Switch  ·  Peanuts Native") { startActivity(Intent(this,PeanutsShelf::class.java)) }
         action("Vista previa del panel") { dashboard() }
@@ -178,7 +218,7 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
         val names=times.map { if(it==0) "Manual" else "$it s" }.toTypedArray()
         val index=times.indexOf(prefs.getInt("timeout",15)).coerceAtLeast(0)
         action("Ocultar panel   ·   "+names[index]) {
-            AlertDialog.Builder(this).setTitle("Ocultar panel").setItems(names) { _,i ->
+            AlertDialog.Builder(host).setTitle("Ocultar panel").setItems(names) { _,i ->
                 prefs.edit().putInt("timeout",times[i]).apply(); menu()
             }.show()
         }
@@ -203,6 +243,7 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
         })
     }
     private fun dashboard() {
+        preview=!launched
         page()
         label("RetroStream",27,Color.WHITE)
         label(if(launched) "DOCK MODE" else "VISTA PREVIA",13,0xff4ade80.toInt())
@@ -253,7 +294,7 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
         val profiles=ControllerProfiles(this)
         val data=list.map { d ->
             val battery=if(Build.VERSION.SDK_INT>=31) runCatching {
-                d.batteryState.takeIf { it.isPresent && it.capacity in 0f..1f }?.let { "   ·   ${(it.capacity*100).toInt()}%" }
+                d.batteryState.takeIf { it.isPresent && it.capacity > 0f && it.capacity <= 1f }?.let { "   ·   ${(it.capacity*100).toInt()}%" }
             }.getOrNull() else null
             val player=profiles.player(d)
             ControllerProfiles.model(d) to ((if(player>=0) "Jugador ${player+1}" else "Conectado")+battery.orEmpty())
@@ -269,25 +310,7 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
             label(model,16,Color.WHITE,desc); label(status,14,0xff4ade80.toInt(),desc)
         }
     }
-    private fun target() = DockApp.active?.get()?.takeIf {
-        launched && !it.isFinishing && !it.isDestroyed && it.windowManager.defaultDisplay.displayId == tv?.displayId
-    }
-    override fun dispatchKeyEvent(e:KeyEvent):Boolean {
-        if(e.isFromSource(InputDevice.SOURCE_GAMEPAD) || e.isFromSource(InputDevice.SOURCE_DPAD))
-            target()?.let { return it.dispatchKeyEvent(e) }
-        return super.dispatchKeyEvent(e)
-    }
-    override fun dispatchGenericMotionEvent(e:MotionEvent):Boolean {
-        if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)) target()?.let { return it.dispatchGenericMotionEvent(e) }
-        return super.dispatchGenericMotionEvent(e)
-    }
-    override fun onBackPressed() {
-        if (launched) { if(dark) dashboard() else black() }
-        else if (::pads.isInitialized && pads.isAttachedToWindow) { ui.removeCallbacks(tick); menu() }
-        else super.onBackPressed()
-    }
 }
-
 // Original lightweight vector illustrations. No network images or device permissions.
 private class PadArt(c:Context, private val model:String): View(c) {
     override fun onDraw(canvas:Canvas) {
@@ -329,28 +352,3 @@ private class PadArt(c:Context, private val model:String): View(c) {
     }
 }
 
-class DockApp : Application(), Application.ActivityLifecycleCallbacks {
-    override fun onCreate() { super.onCreate(); registerActivityLifecycleCallbacks(this) }
-    override fun onActivityResumed(a:Activity) {
-        if (a is PhoneActivity || a is GameActivity) {
-            active=WeakReference(a)
-            report(a,false)
-        }
-    }
-    override fun onActivityDestroyed(a:Activity) {
-        if (a is PhoneActivity && a.isFinishing) report(a,true)
-        if (active?.get()===a) active=null
-    }
-    private fun report(a:Activity, exit:Boolean) {
-        sendBroadcast(Intent("$packageName.DOCK_STATUS").setPackage(packageName)
-            .putExtra("display",a.windowManager.defaultDisplay.displayId)
-            .putExtra("exit",exit)
-            .putExtra("title",if(a is GameActivity) a.intent.getStringExtra("title") else ""))
-    }
-    override fun onActivityCreated(a:Activity,b:Bundle?) {}
-    override fun onActivityStarted(a:Activity) {}
-    override fun onActivityPaused(a:Activity) {}
-    override fun onActivityStopped(a:Activity) { if(active?.get()===a) active=null }
-    override fun onActivitySaveInstanceState(a:Activity,b:Bundle) {}
-    companion object { var active:WeakReference<Activity>?=null }
-}

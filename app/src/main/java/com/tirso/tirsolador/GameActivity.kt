@@ -125,12 +125,16 @@ open class GameActivity : AppCompatActivity() {
     /** N64 runs in its own process so a native crash while closing it can't take the app down with it. */
     private val isolated get() = this is GameActivityN64
 
+    private val dock by lazy { DockPanel(this) }
+    private lateinit var gameRoot: FrameLayout
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         T.init(this)
         installCrashReporter()
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        setContentView(R.layout.activity_game)
+        gameRoot=layoutInflater.inflate(R.layout.activity_game,null) as FrameLayout
+        if (!dock.mount(gameRoot,intent.getIntExtra("dockDisplay",-1),intent.getStringExtra("title").orEmpty()))
+            setContentView(gameRoot)
         hideSystemBars()
         // Phone app, "Balanced" performance: the phone's steady mode (a little slower, cooler and steady).
         if (BuildConfig.PHONE && !PhoneGames.perfMax(this) && (getSystemService(POWER_SERVICE) as android.os.PowerManager).isSustainedPerformanceModeSupported)
@@ -151,7 +155,7 @@ open class GameActivity : AppCompatActivity() {
 
         showLastCrashIfAny()
 
-        findViewById<TextView>(R.id.loadingText).text = gameTitle
+        gameRoot.findViewById<TextView>(R.id.loadingText).text = gameTitle
         listenToPhone()
         lifecycleScope.launch {
             val rom = try {
@@ -264,6 +268,7 @@ open class GameActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        dock.release()
         window.decorView.removeCallbacks(rewindTick); window.decorView.removeCallbacks(rewindStep)
         phoneReceiver?.let { runCatching { unregisterReceiver(it) } }; phoneReceiver = null
         if (!BuildConfig.PHONE) tellPhone("exited")
@@ -364,7 +369,7 @@ open class GameActivity : AppCompatActivity() {
                 override fun onResume(owner: androidx.lifecycle.LifecycleOwner) { glPaused = false }
             })
         }
-        val container = findViewById<FrameLayout>(R.id.gameContainer)
+        val container = gameRoot.findViewById<FrameLayout>(R.id.gameContainer)
         setPictureArea(view, pictureArea)
         container.addView(view, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
@@ -384,7 +389,7 @@ open class GameActivity : AppCompatActivity() {
                 val type = config.controllerType
                 view.queueEvent { com.swordfish.libretrodroid.LibretroDroid.setControllerType(0, type) }
             }
-            findViewById<View>(R.id.loading).visibility = View.GONE
+            gameRoot.findViewById<View>(R.id.loading).visibility = View.GONE
             if (ownSettings) prefs.getInt("ff_g_$gid", 1).takeIf { it > 1 }?.let { fastSpeed = it; view.frameSpeed = it }
             if (config.autoResume && isDolphin && !prefs.getBoolean("dolphin_state_v2", false)) {
                 // Older GameCube/Wii players saved this from the wrong thread, which broke some textures.
@@ -442,16 +447,16 @@ open class GameActivity : AppCompatActivity() {
         val left = RadialGamePad(leftCfg, margin, this).apply { gravityX = -1f; gravityY = 1f }
         val right = RadialGamePad(rightCfg, margin, this).apply { gravityX = 1f; gravityY = 1f }
         val full = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        findViewById<FrameLayout>(R.id.leftPad).addView(left, full)
-        findViewById<FrameLayout>(R.id.rightPad).addView(right, FrameLayout.LayoutParams(full))
+        gameRoot.findViewById<FrameLayout>(R.id.leftPad).addView(left, full)
+        gameRoot.findViewById<FrameLayout>(R.id.rightPad).addView(right, FrameLayout.LayoutParams(full))
         leftPad = left
         rightPad = right
-        padsWanted = hasTouch && !hasGamepad() && !padsLocked
+        padsWanted = !dock.active && hasTouch && !hasGamepad() && !padsLocked
         updatePadsVisibility()
         if (!hasTouch && !hasGamepad()) {
             Toast.makeText(this, tr("Connect a Bluetooth controller to play. Back opens the menu."), Toast.LENGTH_LONG).show()
         }
-        val root = findViewById<View>(R.id.root)
+        val root = gameRoot.findViewById<View>(R.id.root)
         root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or_, ob ->
             if (r - l != or_ - ol || b - t != ob - ot) root.post { arrangeScreen(root.width, root.height) }
         }
@@ -484,9 +489,9 @@ open class GameActivity : AppCompatActivity() {
 
     private fun updatePadsVisibility() {
         val v = if (padsWanted) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.leftPad).visibility = v
-        findViewById<View>(R.id.rightPad).visibility = v
-        val root = findViewById<View>(R.id.root)
+        gameRoot.findViewById<View>(R.id.leftPad).visibility = v
+        gameRoot.findViewById<View>(R.id.rightPad).visibility = v
+        val root = gameRoot.findViewById<View>(R.id.root)
         if (root.width > 0) arrangeScreen(root.width, root.height)
     }
 
@@ -497,8 +502,8 @@ open class GameActivity : AppCompatActivity() {
     private fun arrangeScreen(w: Int, h: Int) {
         // The game view always fills the screen; only the area the picture is drawn in moves.
         // (Resizing the view itself made Android place the picture wrongly after turning the phone.)
-        val left = findViewById<FrameLayout>(R.id.leftPad)
-        val right = findViewById<FrameLayout>(R.id.rightPad)
+        val left = gameRoot.findViewById<FrameLayout>(R.id.leftPad)
+        val right = gameRoot.findViewById<FrameLayout>(R.id.rightPad)
         val portrait = h > w
         var pad: Int
         var area = RectF(0f, 0f, 1f, 1f)
@@ -608,7 +613,7 @@ open class GameActivity : AppCompatActivity() {
         val v = dsView()
         screenMode = v.screenMode; aspect = v.aspect
         retroView?.updateVariables(*v.variables.map { Variable(it.key, it.value) }.toTypedArray())
-        val root = findViewById<View>(R.id.root)
+        val root = gameRoot.findViewById<View>(R.id.root)
         root.post { if (root.width > 0) arrangeScreen(root.width, root.height) }
         refreshPictureShapeSoon()
     }
@@ -647,7 +652,7 @@ open class GameActivity : AppCompatActivity() {
         }
         screenMode = l.screenMode; aspect = l.aspect
         retroView?.updateVariables(*l.variables.map { Variable(it.key, it.value) }.toTypedArray())
-        val root = findViewById<View>(R.id.root)
+        val root = gameRoot.findViewById<View>(R.id.root)
         root.post { if (root.width > 0) arrangeScreen(root.width, root.height) }
         refreshPictureShapeSoon()
     }
@@ -785,7 +790,7 @@ open class GameActivity : AppCompatActivity() {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (hasTouch && !padsWanted && !padsLocked && !menuOpen && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+        if (!dock.active && hasTouch && !padsWanted && !padsLocked && !menuOpen && ev.actionMasked == MotionEvent.ACTION_DOWN) {
             padsWanted = true
             updatePadsVisibility()
         }
@@ -1001,7 +1006,7 @@ open class GameActivity : AppCompatActivity() {
         toast(if (on) "This game now keeps its own touch controls, screen filter and fast forward" else "This game uses the console's settings again")
         retroView?.shader = shaderFor(screenFilter); relayout()
     }
-    private fun relayout() { val w = window.decorView.width; val h = window.decorView.height; if (w > 0 && h > 0) arrangeScreen(w, h) }
+    private fun relayout() { val w = gameRoot.width; val h = gameRoot.height; if (w > 0 && h > 0) arrangeScreen(w, h) }
     private fun touchEditor() {
         val box = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; val pd = (20 * resources.displayMetrics.density).toInt(); setPadding(pd, pd / 2, pd, 0) }
         fun slider(label: String, min: Float, max: Float, value: Float, set: (Float) -> Unit) {
@@ -1186,7 +1191,7 @@ open class GameActivity : AppCompatActivity() {
         setTextColor(0xFFEDE6D6.toInt()); textSize = 13f
         setBackgroundColor(0x99000000.toInt()); setPadding(16, 8, 16, 8)
         text = "measuring…"
-        this@GameActivity.findViewById<FrameLayout>(R.id.root).addView(this, FrameLayout.LayoutParams(
+        this@GameActivity.gameRoot.findViewById<FrameLayout>(R.id.root).addView(this, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
         speedText = this
     }
@@ -1480,10 +1485,12 @@ open class GameActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        dock.resume()
         if (!isolated) TirsoDrive.get(this).gameVisible(true)
     }
 
     override fun onStop() {
+        dock.stop()
         super.onStop()
         if (!isolated) TirsoDrive.get(this).gameVisible(false)
     }
@@ -1589,7 +1596,7 @@ open class GameActivity : AppCompatActivity() {
     private fun toast(text: String) = Toast.makeText(this, tr(text), Toast.LENGTH_SHORT).show()
 
     private fun fatal(text: String) {
-        findViewById<View>(R.id.loading)?.visibility = View.GONE
+        gameRoot.findViewById<View>(R.id.loading)?.visibility = View.GONE
         AlertDialog.Builder(this)
             .setTitle(tr("RetroStream"))
             .setMessage(text)
