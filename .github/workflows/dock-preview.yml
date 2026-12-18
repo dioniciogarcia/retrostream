@@ -10,17 +10,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Check manufacturer product image references for offline controller cards
+      - name: Validate product files
         run: |
+          mkdir photos
           python - <<'PY'
-          import urllib.request as u, re, concurrent.futures as cf, html
+          import urllib.request as u, re, concurrent.futures as cf, html, hashlib
+          for n,url in {"ultimate2c":"https://www.8bitdo.com/images/2024/ultimate-2c-wireless/green.png","switchpro":"https://assets.nintendo.com/image/upload/f_png/ncom/en_US/products/accessories/nintendo-switch/controllers/pro-controllers/nintendo-switch-pro-controller/104888-nintendo-switch-pro-controller-black-angle-1200x675","xbox":"https://cms-assets.xboxservices.com/assets/ab/14/ab14542c-cd19-4d49-ad54-ebe80d458bc0.png","mint":"https://www.8bitdo.com/images/2024/ultimate-2c-wireless/pink.png"}.items():
+              try:
+                  b=u.urlopen(url,timeout=12).read()
+                  print(n,len(b),b[:8],hashlib.sha256(b).hexdigest())
+                  if b[1:4]==b'PNG': open('photos/'+n+'.png','wb').write(b)
+              except Exception as e: print(n,e)
           def check(url):
               try:
-                  data=html.unescape(u.urlopen(u.Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=15).read().decode(errors='ignore')).replace('\\/','/')
-                  links=list(dict.fromkeys(re.findall(r'''[^\s"'<>(),]+?\.(?:png|webp|jpg)|https://assets.nintendo.com/[^\s"'<>(),]+''',data,re.I)))
-                  print(url,len(data),len(links))
+                  data=html.unescape(u.urlopen(u.Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=15).read().decode(errors='ignore'))
+                  links=list(dict.fromkeys(re.findall(r'''https://gmedia.playstation.com/[^"'<>\s?,]+''',data)))
                   for a in links:
-                      if len(a)<360 and (len(links)<60 or re.search(r'2c|pro.?con|procont|dualsense|dualshock|controller|gamepad|pro_?\d',a,re.I)): print('PHOTO',url.split('/')[2],a)
+                      if re.search(r'dualsense|controller|dualshock|ds4|ds5',a,re.I): print('SONY',a)
               except Exception as e: print(url,e)
-          list(cf.ThreadPoolExecutor(8).map(check,['https://www.8bitdo.com/','https://support.8bitdo.com/','https://www.8bitdo.com/ultimate-2c-wireless-controller/','https://shop.8bitdo.com/products/8bitdo-ultimate-2c-wireless-controller','https://www.nintendo.com/us/store/products/pro-controller/','https://www.nintendo.com/jp/hardware/switch/accessories/index.html','https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/','https://www.playstation.com/en-us/accessories/dualshock-4-wireless-controller/','https://www.playstation.com/en-us/accessories/dualsense-edge-wireless-controller/','https://www.xbox.com/en-US/accessories/controllers/xbox-wireless-controller']))
+          list(cf.ThreadPoolExecutor(4).map(check,['https://www.playstation.com/en-us/accessories/dualsense-wireless-controller/','https://www.playstation.com/en-us/accessories/dualshock-4-wireless-controller/','https://www.playstation.com/en-us/accessories/dualsense-edge-wireless-controller/']))
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: controller-check
+          path: photos/*.png
