@@ -1,0 +1,100 @@
+package com.tirso.tirsolador
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.provider.DocumentsContract
+import android.view.View
+import android.widget.*
+
+/** Read only the names in a user-selected Peanuts Frontend folder. */
+class PeanutsShelf : Activity() {
+    private val prefs by lazy { getSharedPreferences("dock", MODE_PRIVATE) }
+    private lateinit var games: LinearLayout
+    private lateinit var message: TextView
+    private var generation = 0
+    private val entry = Regex("""^(.+) \[([A-Fa-f0-9]{16})\]\.nutshell$""", RegexOption.IGNORE_CASE)
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val col=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(48,100,48,100)
+        }
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(9,11,14)); addView(col)
+        })
+        col.addView(TextView(this).apply {
+            text="Peanuts Native"; textSize=26f; setTextColor(Color.WHITE)
+        })
+        message=TextView(this).apply {
+            setTextColor(Color.LTGRAY); textSize=16f; setPadding(0,18,0,18)
+        }
+        col.addView(message)
+        col.addView(button("Elegir carpeta Frontend") {
+            val i=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            runCatching { startActivityForResult(i, 61) }.onFailure { message.text="Selector de carpetas no disponible." }
+        })
+        col.addView(button("Actualizar lista") { scan() })
+        games=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        col.addView(games)
+    }
+    private fun button(name:String,action:()->Unit)=Button(this).apply {
+        text=name; isAllCaps=false; setTextColor(Color.WHITE)
+        backgroundTintList=android.content.res.ColorStateList.valueOf(Color.rgb(38,55,79))
+        setOnClickListener { action() }
+    }
+    override fun onActivityResult(request:Int,result:Int,data:Intent?) {
+        super.onActivityResult(request,result,data)
+        if(request!=61 || result!=RESULT_OK) return
+        val uri=data?.data ?: return
+        val flags=Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try {
+            contentResolver.takePersistableUriPermission(uri,flags)
+            prefs.edit().putString("peanutsTree",uri.toString()).apply()
+        } catch(e:SecurityException) {
+            Toast.makeText(this,"No se pudo conservar el acceso. Elige otra carpeta.",Toast.LENGTH_LONG).show()
+        }
+    }
+    override fun onResume() { super.onResume(); scan() }
+    private fun scan() {
+        val task=++generation
+        games.removeAllViews()
+        message.text="En Peanuts Native, elige Settings › Library › Add folder › Frontend. Selecciona aquí la misma carpeta para abrir juegos ya preparados en la app externa."
+        val uri=Uri.parse(prefs.getString("peanutsTree",null) ?: return)
+        message.text="Leyendo juegos…"
+        Thread {
+            val result=runCatching {
+                val children=DocumentsContract.buildChildDocumentsUriUsingTree(uri,DocumentsContract.getTreeDocumentId(uri))
+                val names=linkedMapOf<String,String>()
+                val cols=arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                requireNotNull(contentResolver.query(children,cols,null,null,null)).use { cursor ->
+                    while(cursor.moveToNext()) {
+                        val match=entry.matchEntire(cursor.getString(0) ?: continue) ?: continue
+                        names[match.groupValues[2].uppercase()]=match.groupValues[1]
+                    }
+                }
+                names.entries.sortedBy { it.value.lowercase() }
+            }
+            runOnUiThread {
+                if(task!=generation || isFinishing || isDestroyed) return@runOnUiThread
+                val rows=result.getOrNull()
+                message.text=when {
+                    rows==null -> "No se pudo leer la carpeta. Vuelve a elegirla."
+                    rows.isEmpty() -> "Sin entradas .nutshell. Comprueba la carpeta Frontend en Peanuts Native."
+                    else -> "Juegos disponibles · "+rows.size
+                }
+                rows?.forEach { (id,title) -> games.addView(button(title) {
+                    val pkg="dev.nxnative.android.peanuts"
+                    val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,pkg+".Launch").putExtra("title_id",id)
+                    runCatching { startActivity(i) }.onFailure {
+                        Toast.makeText(this,"Instala una versión compatible de Peanuts Native.",Toast.LENGTH_LONG).show()
+                    }
+                }) }
+            }
+        }.start()
+    }
+}

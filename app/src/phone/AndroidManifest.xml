@@ -16,6 +16,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".PeanutsShelf" android:exported="false" />
         <!-- Settings, friends, history and backups pages, opened from PhoneActivity. -->
         <activity android:name=".MainActivity" android:exported="false" android:screenOrientation="fullUser"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" tools:node="replace" />

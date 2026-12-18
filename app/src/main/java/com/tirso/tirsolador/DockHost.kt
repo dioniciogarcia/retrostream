@@ -8,13 +8,12 @@ import android.hardware.display.DisplayManager
 import android.os.*
 import android.view.*
 import android.widget.*
-import java.io.File
 import java.lang.ref.WeakReference
 import java.util.Locale
 
 /** The console runs in its own Android task. Only this window is dimmed. */
 class DockHost : Activity(), DisplayManager.DisplayListener {
-    private val dm by lazy { getSystemService(DisplayManager::class.java) }
+    private val dm by lazy { requireNotNull(getSystemService(DisplayManager::class.java)) }
     private val prefs by lazy { getSharedPreferences("dock", MODE_PRIVATE) }
     private val ui = Handler(Looper.getMainLooper())
     private var tv: Display? = null
@@ -163,6 +162,7 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
             startActivity(Intent(this,PhoneActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             finish()
         }
+        action("Nintendo Switch  ·  Peanuts Native") { startActivity(Intent(this,PeanutsShelf::class.java)) }
         action("Vista previa del panel") { dashboard() }
         label("Pantalla del teléfono",20,Color.WHITE)
         fun toggle(key:String,title:String,initial:Boolean) {
@@ -231,14 +231,14 @@ class DockHost : Activity(), DisplayManager.DisplayListener {
             power.text=if (level>=0 && scale>0) "${level*100/scale}%" else "—"
             thermal.text=if (b?.hasExtra(BatteryManager.EXTRA_TEMPERATURE)==true)
                 "${b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0)/10f} °C" else "—"
-            val amps=getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            val amps=requireNotNull(getSystemService(BatteryManager::class.java)).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
             val plugged=(b?.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) ?: 0)!=0
             current.text=(if(plugged) "Conectado" else "Sin cargador")+
                 (if(amps==Int.MIN_VALUE) "" else "   ·   ${amps/1000} mA en batería")
             val elapsed=(SystemClock.elapsedRealtime()-started)/1000
             session.text=if(launched) game.ifEmpty { "Biblioteca" }+"   ·   "+android.text.format.DateUtils.formatElapsedTime(elapsed) else "Datos del teléfono"
             val m=ActivityManager.MemoryInfo()
-            getSystemService(ActivityManager::class.java).getMemoryInfo(m)
+            requireNotNull(getSystemService(ActivityManager::class.java)).getMemoryInfo(m)
             fun gb(n:Long)=String.format(Locale.getDefault(),"%.1f",n/1073741824.0)
             memory.text=(tv?.takeIf { it.isValid }?.mode?.let { "${it.physicalWidth} × ${it.physicalHeight}   ·   ${it.refreshRate.toInt()} Hz\n" } ?: "")+
                 "RAM disponible   ${gb(m.availMem)} / ${gb(m.totalMem)} GB\nEspacio libre   ${gb(filesDir.usableSpace)} GB"

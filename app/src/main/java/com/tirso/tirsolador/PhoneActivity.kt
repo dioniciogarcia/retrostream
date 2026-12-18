@@ -544,6 +544,9 @@ class PhoneActivity : Activity() {
     private fun consolesPage() {
         val outer = vertical()
         outer.addView(header(T.t("Consolas"), true))
+        if (BuildConfig.PHONE) outer.addView(button("Nintendo Switch  ·  Peanuts Native", "peanuts") {
+            startActivity(Intent(this, PeanutsShelf::class.java))
+        })
         val list = visibleConsoles()
         outer.addView(scroll(vertical().apply { setPadding(0, 0, 0, dp(16)); addView(if (landscape) consoleGridCols(list, 5) else consoleGrid(list)) }), LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(outer)
@@ -1261,6 +1264,10 @@ class PhoneActivity : Activity() {
     }
     // ------------------------------------------------------------------ updates, shown over the phone's own screens
     private fun checkUpdates() {
+        if (packageName.endsWith(".dock")) {
+            toast("RetroStream Dock · Las actualizaciones de prueba se instalan por separado.")
+            return
+        }
         Toast.makeText(this, T.t("Buscando actualizaciones…"), Toast.LENGTH_SHORT).show()
         Thread {
             try {
