@@ -61,6 +61,15 @@ public class MainActivity extends Activity {
     private int mode;
     private LinearLayout infoPanel;
 
+    // Keep one HDMI window as the TV renderer replaces its root for each page.
+    private DockPanel dockPanel;
+    private FrameLayout tvStage;
+    private boolean dockedTV() { return tvStage != null; }
+    private android.util.DisplayMetrics screenMetrics() {
+        return dockedTV() ? dockPanel.getMetrics() : getResources().getDisplayMetrics();
+    }
+    private View tvFocus() { return dockedTV() && root != null ? root.findFocus() : getCurrentFocus(); }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         T.init(this);
@@ -100,6 +109,15 @@ public class MainActivity extends Activity {
             for (Game g : library.games) if (g.id.equals(state.getString("game"))) selected = g;
         }
         if(!drive.onboarded()&&!drive.skipped()&&embedded==null)page="welcome";
+        if (BuildConfig.PHONE && getIntent().hasExtra("dockTV")) {
+            dockPanel = new DockPanel(this);
+            tvStage = new FrameLayout(this);
+            if (!dockPanel.mount(tvStage, getIntent().getIntExtra("dockTV", -1), "")) {
+                tvStage = null;
+                Toast.makeText(this, "HDMI no disponible", Toast.LENGTH_SHORT).show();
+                finish();
+            }
+        }
         render();
         scrape();
         driveListener=catalog->{
@@ -324,11 +342,11 @@ public class MainActivity extends Activity {
     private void route(String target) { if (embedded != null && target.equals("home")) { finish(); return; } cancelPending();rememberLibrary();if (!target.equals("library")) collection = null;page = target; lastFocus = ""; heroEntry = true; render(); }
     private void backToLibrary() {cancelPending();page="library";lastFocus=libraryFocus;heroEntry=true;render();}
     private void render() {
-        if (BuildConfig.PHONE) { int want = PhoneGames.lockLandscape(this) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER; if (getRequestedOrientation() != want) setRequestedOrientation(want); }
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        if (BuildConfig.PHONE && !dockedTV()) { int want = PhoneGames.lockLandscape(this) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER; if (getRequestedOrientation() != want) setRequestedOrientation(want); }
+        android.util.DisplayMetrics dm = screenMetrics();
         // TV: the 1920x1080 design scaled to the screen. Phone: fit both sides (wide phones are taller than 16:9 allows),
         // and upright the same design is shown narrower.
-        u = !BuildConfig.PHONE ? dm.widthPixels / 1920f
+        u = (!BuildConfig.PHONE || dockedTV()) ? dm.widthPixels / 1920f
             : dm.widthPixels >= dm.heightPixels ? Math.min(dm.widthPixels / 1920f, dm.heightPixels / 1080f) : dm.widthPixels / 1180f;
         applyTheme();
         root = vertical();
@@ -336,7 +354,10 @@ public class MainActivity extends Activity {
         root.setPadding(sidePad, px(mono ? 38 : 34), sidePad, px(mono ? 30 : 28));
         if (th.equals("midnight") && dark) root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF0C2442, 0xFF07101F, 0xFF07101F, 0xFF0A2A33}));
         else root.setBackgroundColor(background);
-        setContentView(root);
+        if (dockedTV()) {
+            tvStage.removeAllViews();
+            tvStage.addView(root, new FrameLayout.LayoutParams(-1,-1));
+        } else setContentView(root);
         content = null; activeScroll = null; catalogStatus = null; infoPanel = null;
         String monoTitle, monoRight;
         int systems = 0; for (Console c : Console.all()) if (library.visible(c)) systems++;
@@ -356,7 +377,7 @@ public class MainActivity extends Activity {
             case "loading": monoTitle = T.t("CARGANDO"); monoRight = ""; break;
             case "home_layout": monoTitle = T.t("PANTALLA DE INICIO"); monoRight = ""; break;
             default:
-                if (!BuildConfig.PHONE && HomeLayout.tvStyle(this).equals("a")) { monoTitle = T.t("INICIO"); monoRight = ""; break; }
+                if ((!BuildConfig.PHONE || dockedTV()) && HomeLayout.tvStyle(this).equals("a")) { monoTitle = T.t("INICIO"); monoRight = ""; break; }
                 monoTitle = T.t("CONSOLAS");
                 monoRight = th.equals("console") ? (heroIndex() + 1) + T.t(" DE ") + systems : systems + T.t(" SISTEMAS");
         }
@@ -381,7 +402,7 @@ public class MainActivity extends Activity {
         root.post(() -> {
             View target = lastFocus.isEmpty() ? null : root.findViewWithTag(lastFocus);
             if (target == null) target = firstContentFocusable(content == null ? body : content);
-            if (target != null) target.requestFocus();
+            if (target != null) { if(dockedTV()) target.requestFocusFromTouch(); else target.requestFocus(); }
             if (page.equals("library") && activeScroll != null) activeScroll.scrollTo(0, libraryScroll);
         });
     }
@@ -702,7 +723,7 @@ public class MainActivity extends Activity {
             content = scrollContent(); content.addView(label(T.t("No hay consolas visibles"), 20, text, true));
             content.addView(button(T.t("Elegir consolas"), "empty_settings", () -> route("settings"))); return;
         }
-        if (!BuildConfig.PHONE && HomeLayout.tvStyle(this).equals("a")) { homeA(visible); return; }
+        if ((!BuildConfig.PHONE || dockedTV()) && HomeLayout.tvStyle(this).equals("a")) { homeA(visible); return; }
         if (th.equals("console")) { heroHome(visible); return; }
         if (th.equals("midnight")) {
             TextView t = tv(T.t("Tu biblioteca retro"), 62, text, fHead); t.setPadding(0, px(18), 0, 0); body.addView(t);
@@ -874,7 +895,7 @@ public class MainActivity extends Activity {
         content = grid;
         int columns = gba ? 3 : 4; int gap = px(gba ? 26 : 24);
         int panelW = px(gba ? 600 : 560);
-        int gridW = getResources().getDisplayMetrics().widthPixels - 2 * px(mono ? 80 : 70) - panelW - px(40) - px(16);
+        int gridW = screenMetrics().widthPixels - 2 * px(mono ? 80 : 70) - panelW - px(40) - px(16);
         int cardW = (gridW - columns * (gap + px(14))) / columns - 2; int cardH = Math.round(cardW * (gba ? .66f : .72f));
         LinearLayout row = null; int index = 0;
         for (Game game : games) {
@@ -1159,6 +1180,7 @@ public class MainActivity extends Activity {
             if(parts!=null)try{org.json.JSONArray a=new org.json.JSONArray(parts);for(int i=0;i<a.length();i++){String tp=a.getJSONObject(i).getString("path");PhoneGames.remember(this,new Game(selected.id+"#"+i,selected.title,selected.console,"",""),tp);}}catch(Exception ignored){}}
         pendingPlay="";library.addRecent(selected);page="library";lastFocus="game_"+selected.id;libraryFocus=lastFocus;render();
         Intent intent=new Intent(this,Console.ownProcess(selected.console)?GameActivityN64.class:GameActivity.class).putExtra("rom",path).putExtra("filename",selected.fileName).putExtra("title",selected.title).putExtra("description",selected.description).putExtra("console",selected.console.name()).putExtra("cover",selected.coverName).putExtra("gameid",selected.id).putExtra("meta",GameMeta.info(this,selected).toString()).putExtra("fileId",selected.fileId).putExtra("account",selected.telegramAccount);
+        if(dockedTV()) intent.putExtra("dockDisplay",dockPanel.getDisplayId());
         if(parts!=null)intent.putExtra("parts",parts);
         if(freshStart){intent.putExtra("fresh",true);freshStart=false;}
         boolean assist=assistGame.equals(selected.id);String aRoot=assistRoot;assistGame="";assistRoot=null;
@@ -1244,13 +1266,18 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this); scroll.setClipToPadding(false); scroll.setFillViewport(true); activeScroll = scroll;
         FrameLayout wrap = new FrameLayout(this); wrap.setClipChildren(false);
         content = vertical(); content.setPadding(px(6), 0, px(6), px(30)); content.setClipChildren(false);
-        wrap.addView(content, new FrameLayout.LayoutParams(Math.min(px(1180), getResources().getDisplayMetrics().widthPixels - px(160)), -2, Gravity.CENTER_HORIZONTAL));
+        wrap.addView(content, new FrameLayout.LayoutParams(Math.min(px(1180), screenMetrics().widthPixels - px(160)), -2, Gravity.CENTER_HORIZONTAL));
         scroll.addView(wrap);
         if (!mono) { TextView h = tv(title, 50, text, fHead); h.setPadding(px(10), px(4), 0, 0); content.addView(h); }
         body.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     }
     private void settings() {
         sPage(T.t("Ajustes"));
+        if (dockedTV()) {
+            LinearLayout dockGroup=sGroup("RetroStream Dock");
+            sItem(dockGroup,"Dock Mode","HDMI · Panel","s_dock",0xFF7A4DFF,null,()->dockPanel.settings());
+            sItem(dockGroup,"Nintendo Switch","Peanuts Native","s_peanuts",0xFFE60035,null,()->startActivity(new Intent(this,PeanutsShelf.class)));
+        }
         LinearLayout a = sGroup(T.t("Apariencia"));
         sItem(a, T.t("Tema"), T.t(themeName()), "visual_theme", 0xFF7A4DFF, null, () -> {
             String[] themes = {"Consola completa", "Moderno", "Mosaico", "GBA clásico"};
@@ -1386,7 +1413,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ Settings > Home screen
     private void homeLayoutScreen() {
         sPage(T.t("Pantalla de inicio"));
-        if (!BuildConfig.PHONE) {
+        if (!BuildConfig.PHONE || dockedTV()) {
             LinearLayout d = sGroup(T.t("Diseño"));
             boolean a = HomeLayout.tvStyle(this).equals("a");
             sItem(d, T.t("Continuar y filas"), a ? T.t("Tarjeta Continuar, recientes, consolas y amigos") : T.t("Apagado: las pantallas de consolas de antes, según el tema"), "home_style", 0xFF7A4DFF, a,
@@ -1815,7 +1842,7 @@ public class MainActivity extends Activity {
         });
     }
     private void mediaGrid(java.util.List<TirsoDrive.Shot> list, int from) {
-        int cols = BuildConfig.PHONE ? 3 : 4, upto = Math.min(list.size(), from + 48);
+        int cols = BuildConfig.PHONE && !dockedTV() ? 3 : 4, upto = Math.min(list.size(), from + 48);
         LinearLayout row = null; final int ringColor = focusRing();
         for (int i = from; i < upto; i++) {
             TirsoDrive.Shot s = list.get(i);
@@ -1989,6 +2016,7 @@ public class MainActivity extends Activity {
         },"crash-report").start();
     }
     private void checkUpdates(){
+        if (getPackageName().endsWith(".dock4")) { Toast.makeText(this,"RetroStream Dock 4",Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this,T.t("Buscando actualizaciones…"),Toast.LENGTH_SHORT).show();
         new Thread(()->{
             try{
@@ -2092,11 +2120,38 @@ public class MainActivity extends Activity {
                 .setSingleChoiceItems(new String[]{T.t("Automático"),T.t("Jugador 1"),T.t("Jugador 2"),T.t("Jugador 3"),T.t("Jugador 4")},controllers.player(device)+1,(x,which)->{controllers.player(device,which-1);x.dismiss();}).show()).setPositiveButton(T.t("Listo"),null).show();
     }
     private void message(String title, String body) { new AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton(T.t("Entendido"), null).show(); }
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (dockedTV() && root!=null) {
+            int key=event.getKeyCode();
+            int dir=key==KeyEvent.KEYCODE_DPAD_LEFT?View.FOCUS_LEFT:
+                key==KeyEvent.KEYCODE_DPAD_RIGHT?View.FOCUS_RIGHT:
+                key==KeyEvent.KEYCODE_DPAD_UP?View.FOCUS_UP:
+                key==KeyEvent.KEYCODE_DPAD_DOWN?View.FOCUS_DOWN:0;
+            if(dir!=0 || key==KeyEvent.KEYCODE_DPAD_CENTER || key==KeyEvent.KEYCODE_ENTER || key==KeyEvent.KEYCODE_BUTTON_A) {
+                if(event.getAction()==KeyEvent.ACTION_DOWN) {
+                    View f=tvFocus();
+                    if(f==null) {
+                        f=firstContentFocusable(root);
+                        if(f!=null) f.requestFocusFromTouch();
+                    }
+                    if(f!=null) {
+                        if(dir==0) { if(event.getRepeatCount()==0) f.performClick(); }
+                        else if(!f.dispatchKeyEvent(event)) {
+                            View next=f.focusSearch(dir);
+                            if(next!=null) next.requestFocusFromTouch();
+                        }
+                    }
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
         if(controllers.key(event,true))return true;
         if (keyCode == KeyEvent.KEYCODE_BUTTON_B) { onBackPressed(); return true; }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-            View focus = getCurrentFocus(); if (focus != null && event.getRepeatCount() == 0) focus.performClick(); return true;
+            View focus = tvFocus(); if (focus != null && event.getRepeatCount() == 0) focus.performClick(); return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_START) { route("settings"); return true; }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_Y && (page.equals("library")||page.equals("home"))) { search(); return true; }
@@ -2113,9 +2168,9 @@ public class MainActivity extends Activity {
         if(event.getAction()==MotionEvent.ACTION_MOVE && (event.getSource()&InputDevice.SOURCE_JOYSTICK)==InputDevice.SOURCE_JOYSTICK) {
             int direction=controllers.motion(event);
             if(direction!=0) {
-                View focused=getCurrentFocus();
+                View focused=tvFocus();
                 if(focused!=null&&"hero_console".equals(focused.getTag())&&(direction==View.FOCUS_LEFT||direction==View.FOCUS_RIGHT))moveHero(direction==View.FOCUS_RIGHT?1:-1);
-                else if(focused!=null){View next=focused.focusSearch(direction);if(next!=null)next.requestFocus();}
+                else if(focused!=null){View next=focused.focusSearch(direction);if(next!=null){if(dockedTV())next.requestFocusFromTouch();else next.requestFocus();}}
             }
             return true;
         }
@@ -2130,12 +2185,12 @@ public class MainActivity extends Activity {
         else new AlertDialog.Builder(this).setTitle(T.t("Salir de RetroStream"))
                     .setPositiveButton(T.t("Salir"), (d,w) -> finish()).setNegativeButton(T.t("Cancelar"), null).show();
     }
-    @Override protected void onDestroy() {drive.detach(driveListener);inputManager.unregisterInputDeviceListener(inputListener);artCancel.set(true); artwork.close(); if (isFinishing() && embedded == null) { drive.releaseAll(); TemporaryRoms.purge(getApplicationContext()); } super.onDestroy(); }
+    @Override protected void onDestroy() {if(dockPanel!=null)dockPanel.release();drive.detach(driveListener);inputManager.unregisterInputDeviceListener(inputListener);artCancel.set(true); artwork.close(); if (isFinishing() && embedded == null && dockPanel==null) { drive.releaseAll(); TemporaryRoms.purge(getApplicationContext()); } super.onDestroy(); }
     private final Runnable syncRedraw=()->{if(!isFinishing()&&root!=null&&page!=null&&!page.equals("welcome")&&!page.equals("loading")){rememberLibrary();library=new Library(this);render();}};
     @Override protected void onPause(){Sync.unwatch(syncRedraw);cancelPending();super.onPause();}
-    @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(root!=null)render();}
-    @Override protected void onStart(){super.onStart();if(drive!=null)drive.appVisible(true);}
-    @Override protected void onStop(){if(drive!=null)drive.appVisible(false);super.onStop();}
+    @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(dockPanel!=null)dockPanel.rotate();if(root!=null)render();}
+    @Override protected void onStart(){super.onStart();if(dockPanel!=null)dockPanel.resume();if(drive!=null)drive.appVisible(true);}
+    @Override protected void onStop(){if(dockPanel!=null)dockPanel.stop();if(drive!=null)drive.appVisible(false);super.onStop();}
     @Override protected void onResume(){
         super.onResume();
         if(BuildConfig.PHONE&&page!=null&&page.equals("phone")&&root!=null)render();   // back from the file access setting

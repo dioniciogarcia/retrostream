@@ -1268,7 +1268,7 @@ class PhoneActivity : Activity() {
     }
     // ------------------------------------------------------------------ updates, shown over the phone's own screens
     private fun checkUpdates() {
-        if (packageName.endsWith(".dock")) {
+        if (packageName.endsWith(".dock4")) {
             toast("RetroStream Dock · Las actualizaciones de prueba se instalan por separado.")
             return
         }

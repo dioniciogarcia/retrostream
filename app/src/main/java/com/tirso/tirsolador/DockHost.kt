@@ -56,21 +56,18 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
     }
     fun library(view:View,refresh:()->Unit) {
         libraryView=view; redraw=refresh
-        val d=if(BuildConfig.PHONE && prefs.getBoolean("auto",true)) monitor() else null
-        if(d==null || !mount(view,d.displayId)) { manualOff=d!=null; host.setContentView(view) }
+        host.setContentView(view)
     }
     private fun connect(force:Boolean=false) {
-        val v=libraryView ?: return
-        if(!BuildConfig.PHONE || !visible || active || preview || host.isFinishing || host.isDestroyed) return
+        if(libraryView==null || !BuildConfig.PHONE || !visible || preview || host.isFinishing || host.isDestroyed) return
         if(!force && (manualOff || !prefs.getBoolean("auto",true))) return
         val d=monitor() ?: return
         dialog?.dismiss()
-        (v.parent as? ViewGroup)?.removeView(v)
-        manualOff=!mount(v,d.displayId)
-        if(manualOff) host.setContentView(v)
-        redraw?.invoke()
+        manualOff=true
+        host.startActivity(Intent(host,MainActivity::class.java).putExtra("dockTV",d.displayId))
     }
     private fun restore(v:View) {
+        if(host is MainActivity) { host.finish(); return }
         release()
         (v.parent as? ViewGroup)?.removeView(v)
         host.setContentView(v)
@@ -113,6 +110,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
                 prefs.edit().putInt("timeout",times[i]).apply()
             }.setOnDismissListener { schedule() }.show()
         }
+        if(host is MainActivity && active) item("Volver al teléfono") { host.finish() }
         if(libraryView!=null && !preview) {
             if(active) item("Volver al teléfono") { manualOff=true; restore(requireNotNull(libraryView)) }
             else {
@@ -180,6 +178,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
     fun resume() {
         visible=true
         if(libraryView!=null && BuildConfig.PHONE && !listening) {
+            if(monitor()==null) manualOff=false
             dm.registerDisplayListener(changes,ui); listening=true
             if(!active) connect()
         }
@@ -378,51 +377,48 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         if(data.isEmpty()) label("Sin mandos detectados",parent=pads)
         for ((model,status) in data) {
             val card=panel(pads); card.orientation=LinearLayout.HORIZONTAL; card.gravity=Gravity.CENTER_VERTICAL
-            card.addView(PadArt(this,model),dp(80),dp(58))
+            ControllerPhotos.get(this,model)?.let { photo ->
+                val frame=FrameLayout(host).apply {
+                    clipToOutline=true
+                    background=GradientDrawable().apply {
+                        cornerRadius=dp(10).toFloat()
+                        setColor(if(model=="Nintendo Switch Pro") Color.WHITE else Color.TRANSPARENT)
+                    }
+                }
+                frame.addView(ImageView(host).apply {
+                    setImageBitmap(photo); contentDescription=model
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                },FrameLayout.LayoutParams(-1,-1))
+                card.addView(frame,dp(104),dp(64))
+            }
             val desc=LinearLayout(this); desc.orientation=LinearLayout.VERTICAL; desc.setPadding(dp(10),0,0,0)
             card.addView(desc)
             label(model,15,ink,desc); label(status,12,0xff4ade80.toInt(),desc)
         }
     }
 }
-// Original lightweight vector illustrations. No network images or device permissions.
-private class PadArt(c:Context, private val model:String): View(c) {
-    override fun onDraw(canvas:Canvas) {
-        val p=Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.scale(width/120f,height/86f)
-        val mint=model.contains("2C",true)
-        val sony=model.contains("Dual",true)
-        val pro=model.contains("Switch",true)
-        val ink=0xff17191e.toInt()
-        fun dot(x:Float,y:Float,r:Float,c:Int) { p.color=c; canvas.drawCircle(x,y,r,p) }
-        val shell=Path().apply {
-            moveTo(3f,68f); cubicTo(6f,36f,10f,7f,29f,7f)
-            lineTo(91f,7f); cubicTo(110f,7f,114f,36f,117f,68f)
-            cubicTo(118f,86f,104f,86f,91f,65f)
-            lineTo(83f,57f); lineTo(37f,57f); lineTo(29f,65f)
-            cubicTo(16f,86f,2f,86f,3f,68f)
+
+/** Offline manufacturer PNGs. The Ultimate 2C file is a three-view product strip. */
+private object ControllerPhotos {
+    private val cache=mutableMapOf<String,Bitmap>()
+    fun get(context:Context,model:String):Bitmap? {
+        val name=when(model) {
+            "8BitDo Ultimate 2C" -> "ultimate2c"
+            "Nintendo Switch Pro" -> "switchpro"
+            "DualSense" -> "dualsense"
+            "DualSense Edge" -> "edge2"
+            "DualShock 4" -> "dualshock"
+            else -> return null
         }
-        p.color=when { mint -> 0xff99e3c8.toInt(); sony -> 0xffededf4.toInt()
-            pro -> 0xff545961.toInt(); else -> 0xff8295b4.toInt() }
-        canvas.drawPath(shell,p)
-        if(sony) { p.color=ink; canvas.drawRoundRect(39f,12f,81f,32f,6f,6f,p) }
-        if(pro) { p.color=0xff303339.toInt(); canvas.drawRoundRect(14f,9f,106f,55f,20f,20f,p) }
-        fun stick(x:Float,y:Float) {
-            dot(x,y,11f,ink); dot(x,y,8f,if(mint) 0xff48aa94.toInt() else 0xff656970.toInt())
-            dot(x,y,6f,if(mint) 0xff67cdb4.toInt() else 0xff383b40.toInt())
-        }
-        stick(if(sony) 43f else 28f,if(sony) 46f else 26f); stick(77f,46f)
-        val x=if(sony) 25f else 45f; val y=if(sony) 28f else 45f
-        p.color=ink
-        canvas.drawRoundRect(x-3,y-10,x+3,y+10,2f,2f,p)
-        canvas.drawRoundRect(x-10,y-3,x+10,y+3,2f,2f,p)
-        for(i in 0..3) {
-            val bx=floatArrayOf(94f,103f,94f,85f)[i]
-            val by=floatArrayOf(18f,27f,36f,27f)[i]
-            dot(bx,by,4.5f,if(mint) 0xff994556.toInt() else ink)
-            dot(bx,by,2f,if(mint) 0xffffab90.toInt() else 0xffaab2be.toInt())
-        }
-        dot(60f,35f,3f,ink)
+        return cache[name] ?: runCatching {
+            val image=context.assets.open("controllers/$name.png").use { stream ->
+                requireNotNull(BitmapFactory.decodeStream(stream,null,BitmapFactory.Options().apply {
+                    if(name=="switchpro") inSampleSize=2
+                }))
+            }
+            val front=if(name=="ultimate2c") Bitmap.createBitmap(image,image.width/3,0,image.width/3,image.height) else image
+            cache[name]=front
+            front
+        }.getOrNull()
     }
 }
-
