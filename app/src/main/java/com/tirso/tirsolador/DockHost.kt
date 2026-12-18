@@ -80,6 +80,16 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         libraryView?.let { host.setContentView(it); redraw?.invoke() }
         return true
     }
+    private val diagnostics by lazy { DockPower(host) }
+    private var measuring=false
+    private fun energy() {
+        ui.removeCallbacks(hide)
+        measuring=true
+        diagnostics.open(active) {
+            measuring=false
+            if(visible && active) schedule()
+        }
+    }
     fun settings() {
         ui.removeCallbacks(hide)
         val options=LinearLayout(host).apply {
@@ -99,6 +109,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
                 setOnClickListener { dialog?.dismiss(); block() }
             })
         }
+        item("Energía y bypass") { energy() }
         toggle("auto","Abrir en TV automáticamente",true)
         toggle("black","Iniciar con pantalla negra",false)
         val times=intArrayOf(5,15,30,60,0)
@@ -186,12 +197,14 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         if((active || preview) && !dark) { ui.removeCallbacks(tick); ui.post(tick); schedule() }
     }
     fun stop() {
+        diagnostics.close()
         if(listening) { dm.unregisterDisplayListener(changes); listening=false }
         visible=false; test?.dismiss(); test=null
         output?.hide()
         ui.removeCallbacksAndMessages(null)
     }
     fun release() {
+        diagnostics.close()
         dialog?.dismiss(); dialog=null
         val p=output; output=null
         p?.dismiss()
@@ -241,7 +254,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
     private fun schedule() {
         ui.removeCallbacks(hide)
         val seconds=prefs.getInt("timeout",15)
-        if (launched && seconds>0 && !dark && dialog?.isShowing!=true) ui.postDelayed(hide,seconds*1000L)
+        if (!measuring && launched && seconds>0 && !dark && dialog?.isShowing!=true) ui.postDelayed(hide,seconds*1000L)
     }
     private fun black() {
         dark=true
@@ -331,6 +344,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         val controls=LinearLayout(host); info.addView(controls,-1,-2)
         if(launched) {
             chip(controls,"Pantalla negra") { black() }
+            chip(controls,"Energía") { energy() }
             chip(controls,"Ajustes") { settings() }
         } else chip(controls,"Volver") { closePreview() }
         memory=label("",12,muted,info)

@@ -15,7 +15,30 @@ class PeanutsShelf : Activity() {
     private lateinit var games: LinearLayout
     private lateinit var message: TextView
     private var generation = 0
-    private val entry = Regex("""^(.+) \[([A-Fa-f0-9]{16})\]\.nutshell$""", RegexOption.IGNORE_CASE)
+    companion object {
+        private val entry = Regex("""^(.+) \[([A-Fa-f0-9]{16})\]\.nutshell$""", RegexOption.IGNORE_CASE)
+        @JvmStatic fun readFolder(contentResolver:android.content.ContentResolver,uri:Uri):Map<String,String> {
+                val children=DocumentsContract.buildChildDocumentsUriUsingTree(uri,DocumentsContract.getTreeDocumentId(uri))
+                val names=linkedMapOf<String,String>()
+                val cols=arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                requireNotNull(contentResolver.query(children,cols,null,null,null)).use { cursor ->
+                    while(cursor.moveToNext()) {
+                        val match=entry.matchEntire(cursor.getString(0) ?: continue) ?: continue
+                        names[match.groupValues[2].uppercase()]=match.groupValues[1]
+                    }
+                }
+                return names.entries.sortedBy { it.value.lowercase() }.associate { it.key to it.value }
+
+        }
+        @JvmStatic fun launch(host:Activity,id:String) {
+            if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return
+            val pkg="dev.nxnative.android.peanuts"
+            val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,pkg+".Launch").putExtra("title_id",id)
+            runCatching { host.startActivity(i) }.onFailure {
+                Toast.makeText(host,"Instala una versión compatible de Peanuts Native.",Toast.LENGTH_LONG).show()
+            }
+        }
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -68,16 +91,7 @@ class PeanutsShelf : Activity() {
         message.text="Leyendo juegos…"
         Thread {
             val result=runCatching {
-                val children=DocumentsContract.buildChildDocumentsUriUsingTree(uri,DocumentsContract.getTreeDocumentId(uri))
-                val names=linkedMapOf<String,String>()
-                val cols=arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                requireNotNull(contentResolver.query(children,cols,null,null,null)).use { cursor ->
-                    while(cursor.moveToNext()) {
-                        val match=entry.matchEntire(cursor.getString(0) ?: continue) ?: continue
-                        names[match.groupValues[2].uppercase()]=match.groupValues[1]
-                    }
-                }
-                names.entries.sortedBy { it.value.lowercase() }
+                readFolder(contentResolver,uri).entries.toList()
             }
             runOnUiThread {
                 if(task!=generation || isFinishing || isDestroyed) return@runOnUiThread
@@ -88,11 +102,7 @@ class PeanutsShelf : Activity() {
                     else -> "Juegos disponibles · "+rows.size
                 }
                 rows?.forEach { (id,title) -> games.addView(button(title) {
-                    val pkg="dev.nxnative.android.peanuts"
-                    val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,pkg+".Launch").putExtra("title_id",id)
-                    runCatching { startActivity(i) }.onFailure {
-                        Toast.makeText(this,"Instala una versión compatible de Peanuts Native.",Toast.LENGTH_LONG).show()
-                    }
+                    launch(this,id)
                 }) }
             }
         }.start()

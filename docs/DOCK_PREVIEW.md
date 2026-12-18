@@ -1,11 +1,13 @@
-# RetroStream Dock 3
+# RetroStream Dock 5
 
-The phone launcher opens the library directly. While the library is visible the first eligible Android presentation display is selected automatically unless disabled in Settings > RetroStream Dock. A running game keeps its existing output until unplugged. External players manage their own output. Test builds use separate storage and disposable signing keys.
+The experimental phone build uses separate storage. The TV library uses MainActivity in a Presentation. Opening the phone app with a monitor already connected or connecting it while the library is visible should start TV mode. DeX can stay off.
 
-## Device checks
+## Charging comparison
 
-- Start unplugged. In Settings open Dock Mode and preview the panel. Test portrait, landscape, Back and Volver.
-- Start connected to the intended HDMI screen with DeX off. Check library output, then open the panel by tapping the phone after 15 seconds. Check a paired controller and disconnect it. Verify battery, temperature and session changes.
-- Unplug in the library, check phone brightness and reconnect. Try manual phone mode and the HDMI test from Settings. Verify auto-off persists.
-- Start an internal game. Verify input on the TV while tapping the phone. Verify normal exit to the library. Save before unplugging.
-- Peanuts Native uses the external app's Frontend folder. No bypass settings are written. Current measures the battery only.
+Use Energía on the active phone dashboard or RetroStream Dock settings. Select the physical charger and connection manually. Use comparable workloads, temperature and charge levels. Keep the screen open for 60 seconds. Positive net battery current indicates charging and negative indicates discharge. This is not input wattage. An AC/USB change cancels the sample. Swapping adapters without a change in Android's source type cannot always be detected. Closing the dialog cancels the measurement. Only the most recent successful reading for each pair is retained locally.
+
+Samsung pass_through is read only when available. A flag, a near-zero current or a stable battery percentage does not prove hardware bypass. No setting is written, no elevated permissions required.
+
+## Switch
+
+Use Switch in the TV header. Select the folder previously created in the Peanuts Native Frontend settings. The system picker runs on the phone. The TV shows entries whose filenames end with a bracketed 16-digit hex title ID and .nutshell. Press A to send that ID to the installed Peanuts Native app. It manages its own saves, display and controller routing. Test Back, refresh and missing permissions. No ROMs are copied.

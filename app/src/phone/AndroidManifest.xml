@@ -2,7 +2,7 @@
     <!-- Finding games in folders on the phone (Settings > Phone & storage). -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <application tools:replace="android:label" android:label="RetroStream Dock 4" android:requestLegacyExternalStorage="true">
+    <application tools:replace="android:label" android:label="RetroStream Dock 5" android:requestLegacyExternalStorage="true">
         <!-- The phone app's own interface (turns with the phone; made for touch and controllers). -->
         <activity android:name=".PhoneActivity" android:exported="true" android:screenOrientation="fullUser" android:launchMode="singleTask" android:taskAffinity="${applicationId}.library"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation">

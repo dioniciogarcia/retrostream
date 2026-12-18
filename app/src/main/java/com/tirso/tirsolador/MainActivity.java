@@ -297,6 +297,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(px(30), px(30)); sl.rightMargin = px(26); h.addView(st, sl);
             if (!welcome) {
                 if (page.equals("library")) { h.addView(icon("sort", T.t("Ordenar por"), "sort", this::sortGames)); h.addView(icon("refresh", T.t("Refrescar catálogo"), "refresh", this::refreshCatalog)); }
+                if(dockedTV() && page.equals("home")) h.addView(button("Switch","nav_switch",()->route("switch_shelf")));
                 h.addView(icon("search", T.t("Buscar juegos"), "search", this::search));
                 h.addView(icon("star", T.t("Favoritos"), "nav_favorites", this::openFavorites));
                 h.addView(friendsIcon());
@@ -312,6 +313,7 @@ public class MainActivity extends Activity {
             LinearLayout right = horizontal(); right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             TextView r = tv(monoRight, 24, muted, fMono); r.setLetterSpacing(.1f); r.setSingleLine(true); r.setPadding(px(14), 0, px(14), 0); if (!monoRight.isEmpty()) right.addView(r);
             if (!welcome) {
+                if(dockedTV() && page.equals("home")) right.addView(button("Switch","nav_switch",()->route("switch_shelf")));
                 right.addView(icon("search", T.t("Buscar juegos"), "search", this::search));
                 right.addView(icon("star", T.t("Favoritos"), "nav_favorites", this::openFavorites));
                 right.addView(friendsIcon());
@@ -364,6 +366,7 @@ public class MainActivity extends Activity {
         switch (page) {
             case "library": monoTitle = favorites ? T.t("FAVORITOS") : console == null ? T.t("BIBLIOTECA") : console.title.toUpperCase(java.util.Locale.ROOT);
                 monoRight = library.filtered(console, favorites || mode == 1, query).size() + T.t(" JUEGOS"); break;
+            case "switch_shelf": monoTitle="NINTENDO SWITCH"; monoRight="PEANUTS NATIVE"; break;
             case "settings": monoTitle = T.t("AJUSTES"); monoRight = ""; break;
             case "backups": monoTitle = T.t("COPIAS"); monoRight = ""; break;
             case "history": monoTitle = T.t("HISTORIAL"); monoRight = ""; break;
@@ -384,6 +387,7 @@ public class MainActivity extends Activity {
         if (!page.equals("loading")) root.addView(buildHeader(monoTitle, monoRight));
         body = vertical(); root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
         if (page.equals("welcome")) welcome();
+        else if (page.equals("switch_shelf")) switchShelf();
         else if (page.equals("settings")) settings();
         else if (page.equals("backups")) backupsScreen();
         else if (page.equals("history")) historyScreen();
@@ -1271,12 +1275,56 @@ public class MainActivity extends Activity {
         if (!mono) { TextView h = tv(title, 50, text, fHead); h.setPadding(px(10), px(4), 0, 0); content.addView(h); }
         body.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     }
+    private int shelfGeneration;
+    private void pickPeanutsFolder() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 84);
+        } catch (RuntimeException e) {
+            Toast.makeText(this,"Selector de carpetas no disponible",Toast.LENGTH_LONG).show();
+        }
+    }
+    private void switchShelf() {
+        final int generation=++shelfGeneration;
+        sPage("Nintendo Switch");
+        LinearLayout group=sGroup("Peanuts Native");
+        String folder=getSharedPreferences("dock",MODE_PRIVATE).getString("peanutsTree",null);
+        sItem(group,"Carpeta Frontend",folder==null?"En Peanuts Native, usa Settings › Library › Add folder › Frontend. Elige aquí la misma carpeta desde el teléfono.":"Cambiar carpeta desde el teléfono","switch_folder",0xFFE60035,null,this::pickPeanutsFolder);
+        if(folder==null) return;
+        sItem(group,"Actualizar juegos","Leer las entradas .nutshell","switch_scan",0xFF4BB6F0,null,this::render);
+        TextView status=label("Leyendo juegos…",15,muted,false);
+        status.setPadding(px(16),px(28),px(16),px(18));
+        content.addView(status);
+        final LinearLayout rows=sGroup("Biblioteca");
+        new Thread(()->{
+            try {
+                java.util.Map<String,String> entries=PeanutsShelf.readFolder(getContentResolver(),android.net.Uri.parse(folder));
+                runOnUiThread(()->{
+                    if(generation!=shelfGeneration || !page.equals("switch_shelf") || isDestroyed() || isFinishing()) return;
+                    status.setText(entries.isEmpty()?"No hay juegos preparados en esta carpeta.":entries.size()+" juegos · Abren en Peanuts Native");
+                    for(java.util.Map.Entry<String,String> e:entries.entrySet()){
+                        String id=e.getKey();
+                        String tag="switch_"+id;
+                        sItem(rows,e.getValue(),null,tag,0xFFE60035,null,()->{
+                            lastFocus=tag;
+                            PeanutsShelf.launch(this,id);
+                        });
+                    }
+                    View target=rows.findViewWithTag(lastFocus);
+                    if(target!=null)target.requestFocusFromTouch();
+                });
+            } catch(Exception ex) {
+                runOnUiThread(()->{if(generation==shelfGeneration && !isDestroyed()) status.setText("No se pudo leer la carpeta. Selecciónala otra vez.");});
+            }
+        },"SwitchShelf").start();
+    }
+
     private void settings() {
         sPage(T.t("Ajustes"));
         if (dockedTV()) {
             LinearLayout dockGroup=sGroup("RetroStream Dock");
             sItem(dockGroup,"Dock Mode","HDMI · Panel","s_dock",0xFF7A4DFF,null,()->dockPanel.settings());
-            sItem(dockGroup,"Nintendo Switch","Peanuts Native","s_peanuts",0xFFE60035,null,()->startActivity(new Intent(this,PeanutsShelf.class)));
+            sItem(dockGroup,"Nintendo Switch","Peanuts Native","s_peanuts",0xFFE60035,null,()->route("switch_shelf"));
         }
         LinearLayout a = sGroup(T.t("Apariencia"));
         sItem(a, T.t("Tema"), T.t(themeName()), "visual_theme", 0xFF7A4DFF, null, () -> {
@@ -2016,7 +2064,7 @@ public class MainActivity extends Activity {
         },"crash-report").start();
     }
     private void checkUpdates(){
-        if (getPackageName().endsWith(".dock4")) { Toast.makeText(this,"RetroStream Dock 4",Toast.LENGTH_SHORT).show(); return; }
+        if (getPackageName().endsWith(".dock5")) { Toast.makeText(this,"RetroStream Dock 5",Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this,T.t("Buscando actualizaciones…"),Toast.LENGTH_SHORT).show();
         new Thread(()->{
             try{
@@ -2071,6 +2119,16 @@ public class MainActivity extends Activity {
         }).setNegativeButton(T.t("Cancelar"),null).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
+        if(request==84){
+            super.onActivityResult(request,result,data);
+            if(result!=RESULT_OK||data==null||data.getData()==null)return;
+            try{
+                getContentResolver().takePersistableUriPermission(data.getData(),Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getSharedPreferences("dock",MODE_PRIVATE).edit().putString("peanutsTree",data.getData().toString()).apply();
+                if("switch_shelf".equals(page))render();
+            } catch(SecurityException ex) { Toast.makeText(this,"No se pudo conservar el permiso de lectura",Toast.LENGTH_LONG).show(); }
+            return;
+        }
         if(request==33){super.onActivityResult(request,result,data);if(result!=RESULT_OK||data==null||data.getData()==null)return;
             String path=PhoneGames.pathOf(data.getData());if(path==null){Toast.makeText(this,T.t("No se pudo usar esa carpeta."),Toast.LENGTH_LONG).show();return;}
             PhoneGames.addFolder(this,path);if(PhoneGames.canReadFolders())scanFolders(true);render();return;}

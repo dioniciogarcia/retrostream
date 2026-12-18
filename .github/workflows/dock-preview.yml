@@ -28,7 +28,7 @@ jobs:
           apk=app/build/outputs/apk/phone/debug/app-phone-debug.apk
           tools=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1 | xargs dirname)
           "$tools/apksigner" verify "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.dock4'"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.dock5'"
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
