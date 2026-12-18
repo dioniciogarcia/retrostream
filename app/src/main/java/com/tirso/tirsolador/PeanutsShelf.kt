@@ -30,6 +30,16 @@ class PeanutsShelf : Activity() {
                 return names.entries.sortedBy { it.value.lowercase() }.associate { it.key to it.value }
 
         }
+        @JvmStatic fun integratedGames(context:android.content.Context):Map<String,String> {
+            val bridge=Class.forName("dev.nxnative.android.RetroMigrationBridge")
+            @Suppress("UNCHECKED_CAST")
+            val map=bridge.getMethod("catalog",android.content.Context::class.java).invoke(null,context) as Map<String,String>
+            return map.entries.sortedBy { it.value.lowercase() }.associate { it.key to it.value }
+        }
+        @JvmStatic fun openMigration(host:Activity) {
+            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").putExtra("retrostream_migrate",true)) }
+                .onFailure { Toast.makeText(host,"Motor no disponible",Toast.LENGTH_LONG).show() }
+        }
         @JvmStatic fun openEngine(host:Activity) {
             runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity")) }
                 .onFailure { Toast.makeText(host,"Motor no disponible",Toast.LENGTH_LONG).show() }
@@ -61,6 +71,7 @@ class PeanutsShelf : Activity() {
         }
         col.addView(message)
         col.addView(button("Abrir motor integrado") { openEngine(this) })
+        col.addView(button("Importar desde Peanuts Native") { openMigration(this) })
         col.addView(button("Elegir carpeta Frontend") {
             val i=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -91,19 +102,20 @@ class PeanutsShelf : Activity() {
     private fun scan() {
         val task=++generation
         games.removeAllViews()
-        message.text="En Peanuts Native, elige Settings › Library › Add folder › Frontend. Selecciona aquí la misma carpeta para abrir juegos ya preparados en la motor integrado."
-        val uri=Uri.parse(prefs.getString("peanutsTree",null) ?: return)
+        val uri=prefs.getString("peanutsTree",null)?.let { Uri.parse(it) }
         message.text="Leyendo juegos…"
         Thread {
             val result=runCatching {
-                readFolder(contentResolver,uri).entries.toList()
+                val games=integratedGames(this).toMutableMap()
+                if(uri!=null) runCatching { readFolder(contentResolver,uri) }.getOrNull()?.forEach { (id,name) -> games.putIfAbsent(id,name) }
+                games.entries.toList()
             }
             runOnUiThread {
                 if(task!=generation || isFinishing || isDestroyed) return@runOnUiThread
                 val rows=result.getOrNull()
                 message.text=when {
-                    rows==null -> "No se pudo leer la carpeta. Vuelve a elegirla."
-                    rows.isEmpty() -> "Sin entradas .nutshell. Comprueba la carpeta Frontend en Peanuts Native."
+                    rows==null -> "No se pudo leer la biblioteca del motor."
+                    rows.isEmpty() -> "No hay juegos preparados. Abre el motor o importa desde Peanuts Native."
                     else -> "Juegos disponibles · "+rows.size
                 }
                 rows?.forEach { (id,title) -> games.addView(button(title) {

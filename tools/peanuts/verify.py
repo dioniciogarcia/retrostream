@@ -8,4 +8,6 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     dex=b"".join(z.read(n) for n in names if n.endswith(".dex") and "/" not in n)
     assert b"Ldev/nxnative/android/MainActivity;" in dex
     assert b"Lcom/tirso/tirsolador/PhoneActivity;" in dex
-    print("Combined Java, native runtime, importer and packer verified")
+    assert b"Ldev/peanuts/ui/RetroMigration;" in dex
+    assert b"Ldev/nxnative/android/RetroMigrationBridge;" in dex
+    print("Combined Java, native runtime, importer, packer and migration verified")

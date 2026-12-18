@@ -1289,20 +1289,21 @@ public class MainActivity extends Activity {
         sPage("Nintendo Switch");
         LinearLayout group=sGroup("Peanuts Native 0.2.2");
         sItem(group,"Abrir motor integrado","Preparar juegos, drivers y partidas","switch_engine",0xFFE60035,null,()->PeanutsShelf.openEngine(this));
+        sItem(group,"Importar desde Peanuts Native","Transferir packs y partidas","switch_migrate",0xFFE60035,null,()->PeanutsShelf.openMigration(this));
         String folder=getSharedPreferences("dock",MODE_PRIVATE).getString("peanutsTree",null);
         sItem(group,"Carpeta Frontend",folder==null?"En Peanuts Native, usa Settings › Library › Add folder › Frontend. Elige aquí la misma carpeta desde el teléfono.":"Cambiar carpeta desde el teléfono","switch_folder",0xFFE60035,null,this::pickPeanutsFolder);
-        if(folder==null) return;
-        sItem(group,"Actualizar juegos","Leer las entradas .nutshell","switch_scan",0xFF4BB6F0,null,this::render);
+        sItem(group,"Actualizar juegos","Leer la biblioteca integrada","switch_scan",0xFF4BB6F0,null,this::render);
         TextView status=label("Leyendo juegos…",15,muted,false);
         status.setPadding(px(16),px(28),px(16),px(18));
         content.addView(status);
         final LinearLayout rows=sGroup("Biblioteca");
         new Thread(()->{
             try {
-                java.util.Map<String,String> entries=PeanutsShelf.readFolder(getContentResolver(),android.net.Uri.parse(folder));
+                java.util.Map<String,String> entries=new java.util.LinkedHashMap<>(PeanutsShelf.integratedGames(this));
+                if(folder!=null) try { PeanutsShelf.readFolder(getContentResolver(),android.net.Uri.parse(folder)).forEach(entries::putIfAbsent); } catch(Exception ignored) {}
                 runOnUiThread(()->{
                     if(generation!=shelfGeneration || !page.equals("switch_shelf") || isDestroyed() || isFinishing()) return;
-                    status.setText(entries.isEmpty()?"No hay juegos preparados en esta carpeta.":entries.size()+" juegos · Abren en Peanuts Native");
+                    status.setText(entries.isEmpty()?"No hay juegos preparados en el motor.":entries.size()+" juegos · Abren en Peanuts Native");
                     for(java.util.Map.Entry<String,String> e:entries.entrySet()){
                         String id=e.getKey();
                         String tag="switch_"+id;
@@ -1315,7 +1316,7 @@ public class MainActivity extends Activity {
                     if(target!=null)target.requestFocusFromTouch();
                 });
             } catch(Exception ex) {
-                runOnUiThread(()->{if(generation==shelfGeneration && !isDestroyed()) status.setText("No se pudo leer la carpeta. Selecciónala otra vez.");});
+                runOnUiThread(()->{if(generation==shelfGeneration && !isDestroyed()) status.setText("No se pudo leer la biblioteca del motor.");});
             }
         },"SwitchShelf").start();
     }

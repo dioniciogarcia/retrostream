@@ -21,7 +21,7 @@ def replace(old,new):
     if old not in t: raise RuntimeError("Missing expected Gradle line "+old)
     t=t.replace(old,new,1)
 replace("id 'com.android.application' version '8.13.2'", "id 'com.android.library' version '8.13.2'")
-replace('        applicationId nxApp ? "dev.nxnative.android.$nxAppId" : \'dev.nxnative.android\'', '        buildConfigField "String", "APPLICATION_ID", \'"com.tirso.retrostream.phone.dock7"\'')
+replace('        applicationId nxApp ? "dev.nxnative.android.$nxAppId" : \'dev.nxnative.android\'', '        buildConfigField "String", "APPLICATION_ID", \'"com.tirso.retrostream.phone.dock8"\'')
 replace('        versionCode nxVersionCode', '        buildConfigField "int", "VERSION_CODE", "$nxVersionCode"')
 replace('        versionName nxVersion', '''        buildConfigField 'String', 'VERSION_NAME', '"'+nxVersion+'"' ''')
 t=re.sub(r"(?ms)^    signingConfigs \{.*?^    \}\n","",t)
@@ -56,7 +56,7 @@ for manifest in (app/"src/main/AndroidManifest.xml",app/"src/ondevice/AndroidMan
         # Explicit same-package entry point keeps the Peanuts home in its own task.
         for element in application.findall("activity"):
             if element.get(a("name"))=="dev.nxnative.android.MainActivity":
-                element.set(a("taskAffinity"),"com.tirso.retrostream.phone.dock7.peanuts")
+                element.set(a("taskAffinity"),"com.tirso.retrostream.phone.dock8.peanuts")
     else:
         for element in application:
             val=element.get(a("name"),"")
@@ -82,3 +82,22 @@ s=p.read_text()
 s=s.replace("watch(a.getWindow());", 'if (a.getClass().getName().startsWith("dev.")) watch(a.getWindow());')
 p.write_text(s)
 print("Pinned Peanuts module prepared; official native packer checks remain enabled")
+
+# Wire the shared-folder migration wizard into the embedded library only.
+here=pathlib.Path(__file__).resolve().parent
+for filename, package in (("RetroMigration.java", "dev/peanuts/ui"), ("RetroMigrationBridge.java", "dev/nxnative/android")):
+    (app/"src/main/java"/package/filename).write_text((here/filename).read_text())
+def inject(path, old, new):
+    p=app/"src/main/java"/path
+    t=p.read_text()
+    assert t.count(old)==1, (path,old)
+    p.write_text(t.replace(old,new,1))
+inject("dev/nxnative/android/MainActivity.java", "private void fromIntent(Intent i) {", """private void fromIntent(Intent i) {
+        if(i!=null && i.getBooleanExtra("retrostream_migrate",false)){
+            i.removeExtra("retrostream_migrate");
+            if(!onHome()) page(false);
+            getWindow().getDecorView().post(()->dev.peanuts.ui.RetroMigration.open(this));
+            return;
+        }""")
+inject("dev/peanuts/ui/LibrarySettings.java", "public static boolean result(Activity a, int request, int result, Intent data) {", """public static boolean result(Activity a, int request, int result, Intent data) {
+        if (RetroMigration.result(a, request, result, data)) return true;""")

@@ -60,10 +60,10 @@ jobs:
         run: |
           apk=app/build/outputs/apk/phone/debug/app-phone-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.dock7'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.dock8'"
           python tools/peanuts/verify.py "$apk"
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: RetroStream-Dock-7
+          name: RetroStream-Dock-8
           path: app/build/outputs/apk/phone/debug/*.apk
