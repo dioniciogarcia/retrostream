@@ -104,6 +104,7 @@ class PhoneActivity : Activity() {
             page = it.getString("page", "home"); source = it.getString("source", "all"); query = it.getString("query", "")
             console = runCatching { Console.valueOf(it.getString("console", "")) }.getOrNull()
             selected = library.games.firstOrNull { g -> g.id == it.getString("game") }
+            switchManageReturn=it.getString("switch_manage_return","library")
             if (page == "loading" || page == "detail" && selected == null) page = if (console != null) "library" else "home"
         }
         if (state == null && !drive.onboarded() && !drive.skipped()) page = "welcome"
@@ -117,7 +118,7 @@ class PhoneActivity : Activity() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putString("page", page); out.putString("source", source); out.putString("query", query)
-        out.putString("console", console?.name ?: ""); out.putString("game", selected?.id ?: "")
+        out.putString("console", console?.name ?: ""); out.putString("game", selected?.id ?: ""); out.putString("switch_manage_return", switchManageReturn)
     }
 
     override fun onStart() { super.onStart(); dock.resume(); drive.appVisible(true) }
@@ -266,6 +267,7 @@ class PhoneActivity : Activity() {
             "set_home" -> homeSettingsPage()
             "set_storage" -> storagePage()
             "set_resolution" -> resolutionPage()
+            "switch_manage" -> switchManagePage()
             "friends" -> friendsPage()
             "history" -> historyPage()
             "loading" -> loadingPage()
@@ -739,7 +741,7 @@ class PhoneActivity : Activity() {
             val bar = horizontal(); bar.gravity = Gravity.CENTER_VERTICAL; bar.setPadding(dp(16), 0, dp(16), dp(8))
             logo(c, false)?.let { bar.addView(it, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) }) }
             bar.addView(tv("Nintendo Switch", 16f, p.text, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-            bar.addView(button(if (T.english()) "Manage" else "Gestionar", "switch_manage") { startActivity(Intent(this, PeanutsShelf::class.java)) }); outer.addView(bar)
+            bar.addView(button(if (T.english()) "Manage" else "Gestionar", "switch_manage") { openSwitchManage("library") }); outer.addView(bar)
         }
         val base = if (source == "fav") library.filtered(c, true, query) else library.filtered(c, false, query)
         if (source == "fav" || source == "col" || source == "later") {
@@ -1696,11 +1698,32 @@ class PhoneActivity : Activity() {
     private fun themeName(): String = library.theme().let { if (it == "GBA clásico" || it == "Mosaico" || it == "Consola completa") it else "Moderno" }
     private fun themeKey(): String = when (themeName()) { "GBA clásico" -> "gba"; "Mosaico" -> "tiles"; "Consola completa" -> "console"; else -> "midnight" }
 
+    // Switch uses the same settings UI, theme, controller focus and history as every other console.
+    private var switchManageReturn = "library"
+    private fun openSwitchManage(from: String) { switchManageReturn = from; go("switch_manage") }
+    private fun switchManagePage() = page("Nintendo Switch") { col ->
+        val games = group(col, T.t("Biblioteca"))
+        row(games, if(T.english()) "Add game" else "Añadir juego", if(T.english()) "Select your own game files" else "Selecciona tus archivos de juego", "switch_add", p.primary) { PeanutsShelf.openAdd(this) }
+        row(games, if(T.english()) "Preparation queue" else "Cola de preparación", if(T.english()) "Prepare games, shaders and build history" else "Preparar juegos, sombreadores e historial", "switch_builds", p.primary) { PeanutsShelf.openBuilds(this) }
+        row(games, if(T.english()) "Import games and saves" else "Importar juegos y partidas", if(T.english()) "Transfer existing compiled games" else "Transferir juegos ya compilados", "switch_import", p.primary) { PeanutsShelf.openMigration(this) }
+        val settings = group(col, T.t("Ajustes"))
+        row(settings, if(T.english()) "Graphics and GPU driver" else "Gráficos y controlador GPU", if(T.english()) "Resolution, performance and drivers" else "Resolución, rendimiento y controladores", "switch_graphics", p.primary) { PeanutsShelf.openSettingsSection(this, "GPU driver") }
+        row(settings, if(T.english()) "Controllers" else "Mandos", if(T.english()) "Buttons and touch controls" else "Botones y controles táctiles", "switch_controls", p.primary) { PeanutsShelf.openSettingsSection(this, "Controllers") }
+        row(settings, if(T.english()) "Keys and firmware" else "Claves y firmware", if(T.english()) "Configure your dumped console files" else "Configura tus archivos de consola", "switch_firmware", p.primary) { PeanutsShelf.openSettingsSection(this, "Firmware") }
+        row(settings, if(T.english()) "Game folders" else "Carpetas de juegos", if(T.english()) "Storage and library locations" else "Almacenamiento y ubicaciones", "switch_folders", p.primary) { PeanutsShelf.openSettingsSection(this, "Game folder") }
+        row(settings, if(T.english()) "Advanced settings" else "Ajustes avanzados", if(T.english()) "All Switch runtime options and credits" else "Todas las opciones del motor y créditos", "switch_advanced", p.primary) { PeanutsShelf.openSettings(this) }
+        val actions = group(col, if(T.english()) "Library tools" else "Herramientas de biblioteca")
+        row(actions, if(T.english()) "Choose Frontend folder" else "Elegir carpeta Frontend", if(T.english()) "Optional existing shortcuts" else "Accesos directos existentes (opcional)", "switch_frontend", p.primary) {
+            runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), 61) }.onFailure { toast(if(T.english()) "Folder picker unavailable" else "Selector de carpetas no disponible") }
+        }
+        row(actions, if(T.english()) "Refresh library" else "Actualizar biblioteca", null, "switch_refresh", p.primary) { library=Library(this); scrape(); render() }
+    }
+
     private fun settingsPage() = page(T.t("Ajustes")) { col ->
         if(BuildConfig.PHONE) {
             val output=group(col,"RetroStream Dock")
             row(output,"Dock Mode","HDMI  ·  Panel  ·  Pantalla negra","s_dock",0xffe60035.toInt()) { dock.settings() }
-            row(output,"Nintendo Switch", "Switch Native · " + (if (T.english()) "Manage games" else "Gestionar juegos"),"s_switch",0xffe60012.toInt()) { startActivity(Intent(this, PeanutsShelf::class.java)) }
+            row(output,"Nintendo Switch", "Switch Native · " + (if (T.english()) "Manage games" else "Gestionar juegos"),"s_switch",0xffe60012.toInt()) { openSwitchManage("settings") }
         }
         val a = group(col, T.t("Apariencia"))
         row(a, T.t("Tema"), T.t(themeName()), "s_theme", 0xFF7A4DFF.toInt()) {
@@ -1870,6 +1893,13 @@ class PhoneActivity : Activity() {
         val uri = data?.data
         if (result != RESULT_OK || uri == null) return
         when (request) {
+            61 -> {
+                runCatching {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    getSharedPreferences("dock", MODE_PRIVATE).edit().putString("peanutsTree", uri.toString()).apply()
+                }.onFailure { toast(if(T.english()) "Could not retain folder access" else "No se pudo conservar el acceso a la carpeta") }
+                library=Library(this); render()
+            }
             32 -> Thread { val err = runCatching { Bios.addPs2(this, uri) }.getOrElse { it.message }; runOnUiThread { toast(err ?: T.t("BIOS de PS2 añadida")); render() } }.start()
             33 -> { val path = PhoneGames.pathOf(uri); if (path == null) toast(T.t("No se pudo usar esa carpeta.")) else { PhoneGames.addFolder(this, path); if (PhoneGames.canReadFolders()) scanFolders(true); render() } }
             34 -> {
@@ -2151,6 +2181,7 @@ class PhoneActivity : Activity() {
             "detail" -> go("library")
             "consoles", "settings", "friends", "history", "remote", "media" -> go("home")
             "set_consoles", "set_home", "set_storage", "set_resolution" -> go("settings")
+            "switch_manage" -> go(switchManageReturn)
             "library" -> { query = ""; source = "all"; console = null; go("home") }
             else -> AlertDialog.Builder(this).setTitle(T.t("Salir de RetroStream"))
                 .setPositiveButton(T.t("Salir")) { _, _ -> finish() }.setNegativeButton(T.t("Cancelar"), null).show()

@@ -36,28 +36,33 @@ class PeanutsShelf : Activity() {
             val map=bridge.getMethod("catalog",android.content.Context::class.java).invoke(null,context) as Map<String,String>
             return map.entries.sortedBy { it.value.lowercase() }.associate { it.key to it.value }
         }
+        // No engine launcher task: management opens over its existing RetroStream page.
+        private fun openPanel(host: Activity, configure: Intent.() -> Unit) {
+            val i=Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION).apply(configure)
+            runCatching { host.startActivity(i); host.overridePendingTransition(0,0) }
+                .onFailure { Toast.makeText(host,"No se pudo abrir la herramienta de Switch",Toast.LENGTH_LONG).show() }
+        }
+        @JvmStatic fun openAdd(host: Activity) = openPanel(host) { putExtra("retrostream_add", true) }
+        @JvmStatic fun openBuilds(host: Activity) = openPanel(host) { putExtra("retrostream_builds", true) }
+        @JvmStatic fun openSettingsSection(host: Activity, section: String) = openPanel(host) { putExtra("retrostream_settings",true); putExtra("retrostream_section", section) }
         @JvmStatic fun openMigration(host:Activity) {
-            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").putExtra("retrostream_migrate",true)) }
-                .onFailure { Toast.makeText(host,"Motor no disponible",Toast.LENGTH_LONG).show() }
+            openPanel(host) { putExtra("retrostream_migrate",true) }
         }
         @JvmStatic fun openEngine(host:Activity) {
-            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").putExtra("retrostream_library",true)) }
-                .onFailure { Toast.makeText(host,"Motor no disponible",Toast.LENGTH_LONG).show() }
+            openAdd(host)
         }
         @JvmStatic fun openSettings(host: Activity) {
-            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").putExtra("retrostream_settings",true)) }
-                .onFailure { Toast.makeText(host,"Ajustes de Switch no disponibles",Toast.LENGTH_LONG).show() }
+            openPanel(host) { putExtra("retrostream_settings",true) }
         }
         @JvmStatic fun openGameSettings(host: Activity,id:String) {
             if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return
-            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").putExtra("retrostream_game",id)) }
-                .onFailure { Toast.makeText(host,"Ajustes del juego no disponibles",Toast.LENGTH_LONG).show() }
+            openPanel(host) { putExtra("retrostream_game",id) }
         }
         @JvmStatic fun launch(host:Activity,id:String):Boolean {
             if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return false
             val pkg=host.packageName
-            val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,"dev.nxnative.android.FrontendLaunch").putExtra("title_id",id)
-            return runCatching { host.startActivity(i) }.onFailure {
+            val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,"dev.nxnative.android.FrontendLaunch").putExtra("title_id",id).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            return runCatching { host.startActivity(i); host.overridePendingTransition(0,0) }.onFailure {
                 Toast.makeText(host,"No se pudo abrir el motor integrado.",Toast.LENGTH_LONG).show()
             }.isSuccess
         }

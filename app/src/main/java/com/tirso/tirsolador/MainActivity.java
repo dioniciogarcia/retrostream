@@ -894,7 +894,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, px(64)); cp.leftMargin = px(12); titleRow.addView(chip, cp);
         }
         left.addView(titleRow);
-        if(console==Console.SWITCH) left.addView(button(T.english()?"Manage Switch games":"Gestionar juegos de Switch","switch_manage",()->route("switch_shelf")));
+        if(console==Console.SWITCH) left.addView(button(T.english()?"Manage Switch games":"Gestionar juegos de Switch","switch_manage",()->{switchShelfReturn="library";route("switch_shelf");}));
         catalogStatus = tv(catalogMessage(), 20, muted, fBody); catalogStatus.setPadding(0, 0, 0, px(10)); left.addView(catalogStatus);
         ScrollView scroll = new ScrollView(this); scroll.setClipToPadding(false); scroll.setFillViewport(true); activeScroll = scroll;
         LinearLayout grid = vertical(); grid.setPadding(px(8), px(8), px(8), px(24)); scroll.addView(grid);
@@ -1279,7 +1279,7 @@ public class MainActivity extends Activity {
         if (!mono) { TextView h = tv(title, 50, text, fHead); h.setPadding(px(10), px(4), 0, 0); content.addView(h); }
         body.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
     }
-    private int shelfGeneration;
+    private String switchShelfReturn="settings";
     private void pickPeanutsFolder() {
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
@@ -1289,41 +1289,20 @@ public class MainActivity extends Activity {
         }
     }
     private void switchShelf() {
-        final int generation=++shelfGeneration;
         sPage("Nintendo Switch");
         LinearLayout group=sGroup("Nintendo Switch");
-        sItem(group,"Preparar y gestionar juegos","Preparar juegos, drivers y partidas","switch_engine",0xFFE60035,null,()->PeanutsShelf.openEngine(this));
-        sItem(group,"Ajustes de Switch","Drivers, gráficos, mandos y almacenamiento","switch_settings",0xFFE60035,null,()->PeanutsShelf.openSettings(this));
+        sItem(group,T.english()?"Add game":"Añadir juego",T.english()?"Select your own game files":"Selecciona tus archivos de juego","switch_add",0xFFE60035,null,()->PeanutsShelf.openAdd(this));
+        sItem(group,T.english()?"Preparation queue":"Cola de preparación",T.english()?"Game preparation and shader progress":"Preparación y progreso de sombreadores","switch_builds",0xFFE60035,null,()->PeanutsShelf.openBuilds(this));
+        sItem(group,T.english()?"Graphics and GPU driver":"Gráficos y controlador GPU","", "switch_graphics",0xFFE60035,null,()->PeanutsShelf.openSettingsSection(this,"GPU driver"));
+        sItem(group,T.english()?"Controllers":"Mandos","", "switch_controls",0xFFE60035,null,()->PeanutsShelf.openSettingsSection(this,"Controllers"));
+        sItem(group,T.english()?"Keys and firmware":"Claves y firmware","", "switch_firmware",0xFFE60035,null,()->PeanutsShelf.openSettingsSection(this,"Firmware"));
+        sItem(group,T.english()?"Game folders":"Carpetas de juegos","", "switch_folders",0xFFE60035,null,()->PeanutsShelf.openSettingsSection(this,"Game folder"));
+        sItem(group,T.english()?"Advanced settings":"Ajustes avanzados",T.english()?"All runtime options and credits":"Todas las opciones del motor y créditos","switch_settings",0xFFE60035,null,()->PeanutsShelf.openSettings(this));
         sItem(group,"Importar juegos y partidas","Transferir packs y partidas","switch_migrate",0xFFE60035,null,()->PeanutsShelf.openMigration(this));
         String folder=getSharedPreferences("dock",MODE_PRIVATE).getString("peanutsTree",null);
         sItem(group,"Carpeta Frontend",folder==null?"En Switch, usa Settings › Library › Add folder › Frontend. Elige aquí la misma carpeta desde el teléfono.":"Cambiar carpeta desde el teléfono","switch_folder",0xFFE60035,null,this::pickPeanutsFolder);
-        sItem(group,"Actualizar juegos","Leer la biblioteca integrada","switch_scan",0xFF4BB6F0,null,this::render);
-        TextView status=label("Leyendo juegos…",15,muted,false);
-        status.setPadding(px(16),px(28),px(16),px(18));
-        content.addView(status);
-        final LinearLayout rows=sGroup("Biblioteca");
-        new Thread(()->{
-            try {
-                java.util.Map<String,String> entries=new java.util.LinkedHashMap<>(PeanutsShelf.integratedGames(this));
-                if(folder!=null) try { PeanutsShelf.readFolder(getContentResolver(),android.net.Uri.parse(folder)).forEach(entries::putIfAbsent); } catch(Exception ignored) {}
-                runOnUiThread(()->{
-                    if(generation!=shelfGeneration || !page.equals("switch_shelf") || isDestroyed() || isFinishing()) return;
-                    status.setText(entries.isEmpty()?"No hay juegos preparados en el motor.":entries.size()+" juegos disponibles");
-                    for(java.util.Map.Entry<String,String> e:entries.entrySet()){
-                        String id=e.getKey();
-                        String tag="switch_"+id;
-                        sItem(rows,e.getValue(),null,tag,0xFFE60035,null,()->{
-                            lastFocus=tag;
-                            PeanutsShelf.openGameSettings(this,id);
-                        });
-                    }
-                    View target=rows.findViewWithTag(lastFocus);
-                    if(target!=null)target.requestFocusFromTouch();
-                });
-            } catch(Exception ex) {
-                runOnUiThread(()->{if(generation==shelfGeneration && !isDestroyed()) status.setText("No se pudo leer la biblioteca del motor.");});
-            }
-        },"SwitchShelf").start();
+        sItem(group,"Actualizar juegos","Leer la biblioteca integrada","switch_scan",0xFF4BB6F0,null,()->{library=new Library(this);render();});
+
     }
 
     private void settings() {
@@ -1331,7 +1310,7 @@ public class MainActivity extends Activity {
         if (dockedTV()) {
             LinearLayout dockGroup=sGroup("RetroStream Dock");
             sItem(dockGroup,"Dock Mode","HDMI · Panel","s_dock",0xFF7A4DFF,null,()->dockPanel.settings());
-            sItem(dockGroup,"Nintendo Switch","Switch Native","s_peanuts",0xFFE60035,null,()->route("switch_shelf"));
+            sItem(dockGroup,"Nintendo Switch","Switch Native","s_peanuts",0xFFE60035,null,()->{switchShelfReturn="settings";route("switch_shelf");});
         }
         LinearLayout a = sGroup(T.t("Apariencia"));
         sItem(a, T.t("Tema"), T.t(themeName()), "visual_theme", 0xFF7A4DFF, null, () -> {
@@ -2245,7 +2224,8 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (embedded != null && (page.equals(embedded) || page.equals("home") || page.equals("welcome"))) { finish(); return; }
         if(page.equals("welcome")){drive.skip();route("home");return;}
-        if (page.equals("loading")) backToLibrary();
+        if (page.equals("switch_shelf")) { if(switchShelfReturn.equals("library")) backToLibrary(); else route("settings"); }
+        else if (page.equals("loading")) backToLibrary();
         else if (page.equals("backups") || page.equals("artwork") || page.equals("resolution") || page.equals("phone") || page.equals("consoles") || page.equals("home_layout")) route("settings");
         else if (!page.equals("home")) route("home");
         else new AlertDialog.Builder(this).setTitle(T.t("Salir de RetroStream"))

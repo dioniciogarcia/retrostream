@@ -53,14 +53,23 @@ for manifest in (app/"src/main/AndroidManifest.xml",app/"src/ondevice/AndroidMan
             if element.tag=="activity":
                 element.set(a("exported"),"false")
                 for item in list(element.findall("intent-filter")):element.remove(item)
-        # Explicit same-package entry point keeps the Peanuts home in its own task.
+        # Management tools are pushed onto the existing RetroStream navigation stack.
+        # The native game host retains one isolated task for display routing and single-instance safety,
+        # but never presents a second app card in Android Recents.
         for element in application.findall("activity"):
             if element.get(a("name"))=="dev.nxnative.android.MainActivity":
-                element.set(a("taskAffinity"),"com.tirso.retrostream.phone.beta.switch")
-                element.set(a("excludeFromRecents"),"true")
-                element.set(a("label"),"RetroStream · Switch")
+                element.set(a("taskAffinity"),"com.tirso.retrostream.phone.beta.library")
+                element.set(a("launchMode"),"singleTop")
+                element.set(a("label"),"RetroStream")
             elif element.get(a("name"))=="dev.nxnative.android.GameActivity":
                 element.set(a("label"),"RetroStream")
+                element.set(a("taskAffinity"),"com.tirso.retrostream.phone.beta.switch_game")
+                element.set(a("excludeFromRecents"),"true")
+                element.set(a("theme"),"@style/Theme.RsSwitchGame")
+            elif element.get(a("name"))=="dev.peanuts.ui.ClearDataPage":
+                element.set(a("label"),"RetroStream Switch storage")
+            elif element.get(a("name"))=="dev.peanuts.mii.MiiActivity":
+                element.set(a("label"),"Miis")
     else:
         for element in application:
             val=element.get(a("name"),"")
@@ -119,10 +128,27 @@ inject("dev/nxnative/android/MainActivity.java", "private void fromIntent(Intent
             i.removeExtra("retrostream_settings");
             retroStreamDirect=true;
             page(true);
+            String section=i.getStringExtra("retrostream_section");
+            if(section!=null)getWindow().getDecorView().post(()->dev.peanuts.ui.SettingsPage.go(this,section));
+            return;
+        }
+        if(i!=null && i.getBooleanExtra("retrostream_add",false)){
+            i.removeExtra("retrostream_add");
+            retroStreamDirect=true;
+            if(!onHome()) page(false);
+            getWindow().getDecorView().post(this::addGame);
+            return;
+        }
+        if(i!=null && i.getBooleanExtra("retrostream_builds",false)){
+            i.removeExtra("retrostream_builds");
+            retroStreamDirect=true;
+            getIntent().putExtra("rs_builds_direct",true);
+            dev.peanuts.ui.BuildsPage.open(this,null);
             return;
         }
         if(i!=null && i.getBooleanExtra("retrostream_migrate",false)){
             i.removeExtra("retrostream_migrate");
+            retroStreamDirect=true;
             if(!onHome()) page(false);
             getWindow().getDecorView().post(()->dev.peanuts.ui.RetroMigration.open(this));
             return;
@@ -176,10 +202,109 @@ inject("dev/nxnative/android/FrontendLaunch.java",
                 .setMessage("This game uses the system GPU driver. If your device supports a custom driver, Turnip may improve compatibility.")
                 .setPositiveButton("Play", (d,w)->{getIntent().putExtra("rs_driver_confirmed",true); play(g);})
                 .setNeutralButton("Choose driver", (d,w)->{
-                    Intent h=new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    Intent h=new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
                         .putExtra("retrostream_game",g.titleId).putExtra("retrostream_driver",true);
                     startActivity(h); finish();
                 }).setNegativeButton("Cancel",(d,w)->finish()).setOnCancelListener(d->finish()).show();
             return;
         }''')
 print("RetroStream Switch skin and direct navigation prepared")
+
+# Keep the Android launch transition from looking like a second application.
+# The separate :game process is intentional: the engine exits that process when
+# a title stops, and its singleTask game window must work independently on HDMI.
+theme_dir=app/"src/peanuts/res/values"
+(theme_dir/"rs_switch_window.xml").write_text("""<resources>
+  <style name="Theme.RsSwitchGame" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+    <item name="android:windowBackground">#FF0D1017</item>
+    <item name="android:windowDisablePreview">true</item>
+    <item name="android:windowAnimationStyle">@null</item>
+  </style>
+</resources>
+""")
+inject("dev/nxnative/android/MainActivity.java", 'if (saved != null) settingsPage = saved.getBoolean("settings");', 'if (saved != null) { settingsPage = saved.getBoolean("settings"); retroStreamDirect=saved.getBoolean("rs_direct"); }')
+inject("dev/nxnative/android/MainActivity.java", 'out.putBoolean("settings", settingsPage);', 'out.putBoolean("settings", settingsPage); out.putBoolean("rs_direct",retroStreamDirect);')
+inject("dev/nxnative/android/MainActivity.java", 'super.onNewIntent(i);', 'super.onNewIntent(i); setIntent(i);')
+inject("dev/nxnative/android/MainActivity.java", 'else super.onBackPressed();', 'else if(retroStreamDirect) finish(); else super.onBackPressed();')
+# A game that needs shaders/repair opens its own settings and runs the original
+# validation flow there, instead of dumping the player into the other library.
+inject("dev/nxnative/android/FrontendLaunch.java",
+       'Intent h = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);\n        if (game != null) h.putExtra("frontend_game", game.getPath());',
+       '''Intent h = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        if (game != null) h.putExtra("frontend_game", game.getPath()).putExtra("retrostream_fallback",true);
+        else h.putExtra("retrostream_settings",true).putExtra("retrostream_section","Game folder");''')
+inject("dev/nxnative/android/MainActivity.java", 'if (fg != null) { fromFrontend(new File(fg)); return; }',
+       'if (fg != null) { retroStreamDirect=i.getBooleanExtra("retrostream_fallback",false); fromFrontend(new File(fg)); return; }')
+inject("dev/nxnative/android/MainActivity.java", 'for (Game g : games) if (GameList.samePath(g.gameDir, game.getPath())) { launch(g); return; }',
+       'for (Game g : games) if (GameList.samePath(g.gameDir, game.getPath())) { if(retroStreamDirect) gameSettings(g); launch(g); return; }')
+inject("dev/nxnative/android/FrontendLaunch.java",
+       'Intent play = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)',
+       'Intent play = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)')
+# The game's task is distinct when necessary; the profile picker and management pages
+# stay with the caller. No duplicate launcher task or animation is needed.
+inject("dev/nxnative/android/FrontendLaunch.java",
+       'dev.peanuts.Screens.startGame(this, play);',
+       'dev.peanuts.Screens.startGame(this, play); overridePendingTransition(0,0);')
+inject("dev/nxnative/android/MainActivity.java",
+       'dev.peanuts.Screens.startGame(this, intent);',
+       '''if(retroStreamDirect) intent.putExtra("frontend",true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        dev.peanuts.Screens.startGame(this, intent);
+        if(retroStreamDirect) { finish(); overridePendingTransition(0,0); }''')
+inject("dev/nxnative/android/GameActivity.java",
+       'void backToFrontend() { if (getIntent().getBooleanExtra("frontend", false)) moveTaskToBack(true); }',
+       '''void backToFrontend() {
+        if (getIntent().getBooleanExtra("frontend", false)) {
+            if(isTaskRoot()) finishAndRemoveTask(); else finish();
+            overridePendingTransition(0,0);
+        }
+    }''')
+# The dedicated Builds tool goes back to RetroStream, not to the engine's library.
+inject("dev/peanuts/ui/BuildsPage.java",
+       'observer = null;\n        dev.nxnative.android.GamePagePort.showHome(a);',
+       'observer = null;\n        if(a.getIntent().getBooleanExtra("rs_builds_direct",false)) { a.finish(); a.overridePendingTransition(0,0); } else dev.nxnative.android.GamePagePort.showHome(a);')
+# A plain, artwork-led startup and shader screen, with no mascot animation.
+# Retain all progress, abort, crash-log and play-anyway controls.
+for path,act,size in (("dev/peanuts/ui/StartCover.java","act","COVER_DP"),("dev/peanuts/ui/PrepareCover.java","a","176")):
+    inject(path, f'int side = PUi.dp({act}, {size}), nut = PUi.dp({act}, icon != null ? 104 : 140), out = PUi.dp({act}, 44);',
+           f'int side = PUi.dp({act}, {size}), nut = PUi.dp({act}, icon != null ? 0 : 112), out = 0;')
+    inject(path, 'PUi.dp('+act+', 420), -2);', 'Math.min(PUi.dp('+act+', 420), '+act+'.getResources().getDisplayMetrics().widthPixels-PUi.dp('+act+', 48)), -2);') if path.endswith("PrepareCover.java") else None
+# Both decorations become a static fallback logo if the game has no artwork.
+for path,cls in (("dev/peanuts/ui/StartCover.java","Shell"),("dev/peanuts/ui/PrepareCover.java","Peanut")):
+    f=app/"src/main/java"/path
+    code=f.read_text()
+    begin=code.index("private static final class "+cls+" extends View")
+    marker="        @Override protected void onDraw(Canvas c) {"
+    start=code.index(marker,begin)
+    end=code.index("\n        }",start)+len("\n        }")
+    code=code[:start]+'''        @Override protected void onDraw(Canvas c) {
+            if(getWidth()<=0 || getHeight()<=0)return;
+            android.graphics.drawable.Drawable mark=getContext().getDrawable(R.drawable.rs_switch_brand);
+            if(mark==null)return;
+            int inset=Math.min(getWidth(),getHeight())/8;
+            mark.setBounds(inset,inset,getWidth()-inset,getHeight()-inset);
+            mark.draw(c);
+        }'''+code[end:]
+    # The artwork is enough, and the static logo is only a fallback.
+    code=code.replace('peanut.setElevation(PUi.dp('+("act" if cls=="Shell" else "a")+', 10));','peanut.setElevation(0);')
+    f.write_text(code)
+inject("dev/peanuts/ui/StartCover.java", '        } else title = null;\n        setContentDescription',
+       '''        } else title = null;
+        TextView status=PUi.text(act, "es".equals(act.getSharedPreferences("language",0).getString("lang",java.util.Locale.getDefault().getLanguage())) ? "Iniciando juego…" : "Starting game…", 15, R.color.bn_text_2, 500);
+        status.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-2);
+        sp.topMargin=PUi.dp(act,16);
+        col.addView(status,sp);
+        setContentDescription''')
+# Align fixed quick-menu colors and icon accents with the same blue RetroStream palette.
+look=app/"src/main/java/dev/peanuts/ingame/Look.java"
+t=look.read_text()
+for old,new in {"0xF5202124":"0xF5171C27","0xFF2D2E31":"0xFF263753","0xFF3A3B3E":"0xFF293346","0xFFE8EAED":"0xFFF3F5F9","0xFFB0B3B8":"0xFFB1BCD0","0xFFFFD54F":"0xFF7CA7FF","0xFF2A1D0C":"0xFF101725","0xFF151618":"0xFF0D1017","0xFF2A2B2E":"0xFF293346","0xFF4A3920":"0xFF263753","0xFFCDB48C":"0xFFB1BCD0","0x26FFD54F":"0x267CA7FF"}.items():t=t.replace(old,new)
+look.write_text(t)
+ingame=res/"values/peanuts_ingame.xml"
+t=ingame.read_text()
+for old,new in {"#FFD9B45A":"#FF7CA7FF","#FFFFF1D2":"#FFF3F5F9","#FFFFD54F":"#FF7CA7FF"}.items():t=t.replace(old,new)
+ingame.write_text(t)
+# Preserve the internal tab identifier for all existing quick-menu routing, change only its visible title.
+inject("dev/peanuts/ingame/Rail.java", 'return "General".equals(tab) ? "Menu settings" : tab;', 'return "General".equals(tab) ? "Menu settings" : "Peanuts".equals(tab) ? "Session" : tab;')
+inject("dev/nxnative/android/InGamePanel.java", 'new GameMenu.Item("stop", "Stop the game", false,', 'new GameMenu.Item("stop", "Return to library", false,')
+print("Unified Switch navigation, startup artwork, and game menu prepared")
