@@ -53,22 +53,24 @@ internal object GameMenu {
         fun add(label: String, f: () -> Unit) { items += label to f }
         if (recent) {
             add(T.t("Continuar")) { host.play(g, false) }
-            add(T.t("Jugar desde el principio")) {
+            if (g.console != Console.SWITCH) add(T.t("Jugar desde el principio")) {
                 AlertDialog.Builder(a).setTitle(g.title).setMessage(T.t("El juego empezará sin cargar dónde lo dejaste. Tus partidas guardadas no se borran."))
                     .setPositiveButton(T.t("Jugar")) { _, _ -> host.play(g, true) }.setNegativeButton(T.t("Cancelar"), null).show()
             }
         }
         if (BuildConfig.PHONE && a is PhoneActivity && g.telegramAccount != 0L) add(T.t("Jugar en TV o PC")) { a.castSheet(g) }
         add(T.t("Ver información del juego")) { info(a, g) }
-        add(T.t("Buscar información del juego")) { search(a, g, false, host) }
-        add(T.t("Editar información")) { editInfo(a, g, host) }
+        if (g.console != Console.SWITCH) {
+            add(T.t("Buscar información del juego")) { search(a, g, false, host) }
+            add(T.t("Editar información")) { editInfo(a, g, host) }
+        } else add(if (T.english()) "Manage Switch games" else "Gestionar juegos de Switch") { PeanutsShelf.openEngine(a) }
         add((if (lib.favorite(g)) T.t("Quitar de favoritos") else T.t("Añadir a favoritos"))) { lib.toggleFavorite(g); host.refresh() }
         add(T.t("Añadir a una colección")) { collectionPicker(a, lib, g, host) }
         add(if (lib.later(g)) T.t("Quitar de «Jugar después»") else T.t("Jugar después")) { val on = !lib.later(g); lib.later(g, on); toast(a, if (on) T.t("Guardado en «Jugar después»") else T.t("Quitado de «Jugar después»")); host.refresh() }
         add(if (lib.completed(g)) T.t("Quitar «Completado»") else T.t("Marcar como completado")) { lib.completed(g, !lib.completed(g)); host.refresh() }
-        if (g.console != Console.MAME) add(T.t("Ajustes de este juego")) { gameSettings(a, g) }
+        if (g.console != Console.MAME && g.console != Console.SWITCH) add(T.t("Ajustes de este juego")) { gameSettings(a, g) }
         if (FriendAssist.canAsk(a, drive, g)) add(T.t("Pedir ayuda a un amigo")) { FriendAssist.ask(a, drive, g) }
-        if (drive.friendsChat() != 0L) add(T.t("Recomendar a amigos")) { drive.recommend(g) { ok, e -> toast(a, if (ok == true) T.t("Recomendado a tus amigos") else e ?: T.t("No se pudo enviar")) } }
+        if (g.console != Console.SWITCH && drive.friendsChat() != 0L) add(T.t("Recomendar a amigos")) { drive.recommend(g) { ok, e -> toast(a, if (ok == true) T.t("Recomendado a tus amigos") else e ?: T.t("No se pudo enviar")) } }
         if (g.telegramAccount != 0L) add(T.t("Compartir con un amigo")) { share(a, drive, g) }
         if (BuildConfig.PHONE && g.telegramAccount != 0L && !downloaded(a, drive, g) && !DownloadQueue.contains(g))
             add(T.t("Descargar para jugar sin conexión")) { val n = DownloadQueue.add(a, drive, listOf(g)); if (n > 0) toast(a, T.t("Añadido a la cola de descargas")) }

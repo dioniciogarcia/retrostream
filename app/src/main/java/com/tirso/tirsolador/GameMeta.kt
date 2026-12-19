@@ -101,6 +101,7 @@ internal object GameMeta {
 
     /** The name a game file has without its extension(s). */
     @JvmStatic fun stemOf(g: Game): String {
+        if (g.console == Console.SWITCH) return g.title
         var s = g.fileName
         if (s.isBlank()) return g.title
         s = s.substringBeforeLast('.')
@@ -117,6 +118,7 @@ internal object GameMeta {
         if (!ours(g)) return g
         load(ctx)
         val m = cache.optJSONObject(g.id)
+        if (g.console == Console.SWITCH) return Game(g.id, g.title, g.console, m?.optString("d") ?: g.description, g.coverName, g.telegramAccount, g.chatId, g.messageId, g.fileId, g.fileName, g.fileSize)
         val title = m?.optString("t")?.takeIf { it.isNotBlank() } ?: clean(stemOf(g))
         val desc = m?.optString("d").orEmpty()
         val cover = m?.optString("c")?.takeIf { it.isNotBlank() } ?: g.coverName
@@ -127,6 +129,8 @@ internal object GameMeta {
     @JvmStatic fun info(ctx: Context, g: Game): JSONObject {
         load(ctx)
         val m = cache.optJSONObject(g.id) ?: JSONObject()
+        if (g.console == Console.SWITCH) return JSONObject().put("title", g.title).put("console", "switch").put("description", g.description)
+            .put("version", g.fileName).put("titleId", SwitchLibrary.titleId(g)).put("engine", "Peanuts Native").put("credits", "Game artwork: installed game · Description: Wikipedia")
         return JSONObject().put("title", g.title).put("console", g.console.name.lowercase()).put("description", g.description)
             .put("genre", m.optString("g")).put("year", m.optInt("y")).put("month", m.optInt("m")).put("region", m.optString("r"))
             .put("developer", m.optString("dev")).put("publisher", m.optString("pub")).put("credits", CREDITS)
@@ -213,7 +217,7 @@ internal object GameMeta {
     private fun platform(c: Console) = when (c) {
         Console.N64 -> "Nintendo 64"; Console.NDS -> "Nintendo DS"; Console.GBA -> "Game Boy Advance"; Console.GBC -> "Game Boy Color"
         Console.GB -> "Game Boy"; Console.SNES -> "Super Nintendo"; Console.NES -> "Nintendo Entertainment System"; Console.MD -> "Mega Drive"
-        Console.PSP -> "PlayStation Portable"; Console.PS2 -> "PlayStation 2"; Console.GC -> "GameCube"; Console.WII -> "Wii"; else -> "arcade"
+        Console.PSP -> "PlayStation Portable"; Console.PS2 -> "PlayStation 2"; Console.GC -> "GameCube"; Console.WII -> "Wii"; Console.SWITCH -> "Nintendo Switch"; else -> "arcade"
     }
 
     /** Wikipedia's intro for a game the database doesn't know (null when nothing convincing is found). */
@@ -376,10 +380,17 @@ internal object GameMeta {
         running = true
         Thread {
             try {
+                // Switch uses the installed title and artwork; never look for it in retro ROM databases.
+                for (g in todo.filter { it.console == Console.SWITCH }) {
+                    val d = wiki(g.title, Console.SWITCH)
+                    if (!d.isNullOrBlank()) synchronized(this) { cache.put(g.id, JSONObject().put("d", d)) }
+                }
+                if (todo.any { it.console == Console.SWITCH }) { save(app); main.post(done) }
+                if (todo.all { it.console == Console.SWITCH }) return@Thread
                 val file = database(app) ?: return@Thread
                 val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
                 db.use {
-                    for ((console, list) in todo.groupBy { it.console }) {
+                    for ((console, list) in todo.filter { it.console != Console.SWITCH }.groupBy { it.console }) {
                         val sid = SYSTEM[console]
                         val idx = if (sid != null) index(db, sid) else null
                         var art: List<String>? = null

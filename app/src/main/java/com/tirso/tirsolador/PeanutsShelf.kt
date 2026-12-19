@@ -44,13 +44,13 @@ class PeanutsShelf : Activity() {
             runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity")) }
                 .onFailure { Toast.makeText(host,"Motor no disponible",Toast.LENGTH_LONG).show() }
         }
-        @JvmStatic fun launch(host:Activity,id:String) {
-            if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return
+        @JvmStatic fun launch(host:Activity,id:String):Boolean {
+            if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return false
             val pkg=host.packageName
             val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,"dev.nxnative.android.FrontendLaunch").putExtra("title_id",id)
-            runCatching { host.startActivity(i) }.onFailure {
+            return runCatching { host.startActivity(i) }.onFailure {
                 Toast.makeText(host,"No se pudo abrir el motor integrado.",Toast.LENGTH_LONG).show()
-            }
+            }.isSuccess
         }
     }
 

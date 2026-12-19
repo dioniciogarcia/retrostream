@@ -234,14 +234,14 @@ public class MainActivity extends Activity {
         switch (c) {
             case N64: return "Mupen64Plus-Next"; case NDS: return "melonDS"; case GBA: case GB: case GBC: return "mGBA";
             case SNES: return "Snes9x"; case NES: return "FCEUmm"; case MD: return "Genesis Plus GX";
-            case PSP: return "PPSSPP"; case PS2: return "ARMSX2"; case GC: case WII: return "Dolphin"; default: return "MAME 2003-Plus";
+            case SWITCH: return "Peanuts Native"; case PSP: return "PPSSPP"; case PS2: return "ARMSX2"; case GC: case WII: return "Dolphin"; default: return "MAME 2003-Plus";
         }
     }
     private String heroSubtitle(Console c) {
         switch (c) {
             case N64: return "NINTENDO 64"; case GBA: return "GAME BOY ADVANCE"; case GBC: return "GAME BOY COLOR"; case GB: return "GAME BOY";
             case NDS: return "NINTENDO DS"; case SNES: return "SUPER NINTENDO"; case NES: return "ENTERTAINMENT SYSTEM"; case MD: return "MEGA DRIVE";
-            case PSP: return "PLAYSTATION PORTABLE"; case PS2: return "PLAYSTATION 2"; case GC: return "NINTENDO GAMECUBE"; case WII: return "NINTENDO WII";
+            case SWITCH: return "NINTENDO SWITCH"; case PSP: return "PLAYSTATION PORTABLE"; case PS2: return "PLAYSTATION 2"; case GC: return "NINTENDO GAMECUBE"; case WII: return "NINTENDO WII";
             default: return T.english() ? "ARCADE" : "ARCADE";
         }
     }
@@ -251,7 +251,7 @@ public class MainActivity extends Activity {
     /** Puts the console logo in the view: original colors, or a monochrome one (white with a black outline, or tinted). */
     private void setLogo(ImageView iv, Console c, int tint) {
         String pkg = getPackageName(); int id;
-        if (logoStyle().equals("color") && (id = getResources().getIdentifier("logoc_" + c.logo, "drawable", pkg)) != 0) { iv.setImageResource(id); iv.clearColorFilter(); return; }
+        if (c != Console.SWITCH && logoStyle().equals("color") && (id = getResources().getIdentifier("logoc_" + c.logo, "drawable", pkg)) != 0) { iv.setImageResource(id); iv.clearColorFilter(); return; }
         if (tint == Color.WHITE && (id = getResources().getIdentifier("logom_" + c.logo, "drawable", pkg)) != 0) { iv.setImageResource(id); iv.clearColorFilter(); return; }
         id = getResources().getIdentifier("logo_" + c.logo, "drawable", pkg); if (id != 0) iv.setImageResource(id);
         iv.setColorFilter(tint, android.graphics.PorterDuff.Mode.SRC_IN);
@@ -297,7 +297,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(px(30), px(30)); sl.rightMargin = px(26); h.addView(st, sl);
             if (!welcome) {
                 if (page.equals("library")) { h.addView(icon("sort", T.t("Ordenar por"), "sort", this::sortGames)); h.addView(icon("refresh", T.t("Refrescar catálogo"), "refresh", this::refreshCatalog)); }
-                if(dockedTV() && page.equals("home")) h.addView(button("Switch","nav_switch",()->route("switch_shelf")));
+                if(dockedTV() && page.equals("home")) h.addView(button("Switch","nav_switch",()->{console=Console.SWITCH; collection=null; favorites=false; mode=0; query=""; libraryFocus=""; libraryScroll=0; route("library");}));
                 h.addView(icon("search", T.t("Buscar juegos"), "search", this::search));
                 h.addView(icon("star", T.t("Favoritos"), "nav_favorites", this::openFavorites));
                 h.addView(friendsIcon());
@@ -313,7 +313,7 @@ public class MainActivity extends Activity {
             LinearLayout right = horizontal(); right.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
             TextView r = tv(monoRight, 24, muted, fMono); r.setLetterSpacing(.1f); r.setSingleLine(true); r.setPadding(px(14), 0, px(14), 0); if (!monoRight.isEmpty()) right.addView(r);
             if (!welcome) {
-                if(dockedTV() && page.equals("home")) right.addView(button("Switch","nav_switch",()->route("switch_shelf")));
+                if(dockedTV() && page.equals("home")) right.addView(button("Switch","nav_switch",()->{console=Console.SWITCH; collection=null; favorites=false; mode=0; query=""; libraryFocus=""; libraryScroll=0; route("library");}));
                 right.addView(icon("search", T.t("Buscar juegos"), "search", this::search));
                 right.addView(icon("star", T.t("Favoritos"), "nav_favorites", this::openFavorites));
                 right.addView(friendsIcon());
@@ -424,7 +424,7 @@ public class MainActivity extends Activity {
         if(!drive.error.isEmpty())body.addView(label(drive.error,13,library.dark()?0xFFFFADB5:0xFFB0263D,false));
         if(drive.stage==TirsoDrive.Stage.READY){
             content=scrollContent();
-            for(Console c:Console.all()){
+            for(Console c:Console.coreConsoles()){
                 TirsoDrive.Source source=drive.sources.get(c);
                 Integer files=source.chatId==0?null:drive.fileCounts.get(source.chatId);
                 content.addView(button(c.title+"  ·  "+(source.chatId==0?source.issue:source.title+(files!=null?" · "+files+T.t(" archivos"):"")),"source_"+c.name(),()->chooseSource(c)));
@@ -638,7 +638,7 @@ public class MainActivity extends Activity {
         switch(c){
             case N64:return 0xFF2F6DF6;case GBA:return 0xFF7A4DFF;case GBC:return 0xFFFF9A2E;case GB:return 0xFF4DB36B;case NDS:return 0xFFFF4D73;
             case SNES:return 0xFFA06BFF;case NES:return 0xFFFF4040;case MD:return 0xFF2AA8FF;
-            case PSP:return 0xFF6B7280;case PS2:return 0xFF2F5BD3;case GC:return 0xFF7C5CFF;case WII:return 0xFF38BDF8;default:return 0xFF14C9AA;
+            case SWITCH:return 0xFFE60012;case PSP:return 0xFF6B7280;case PS2:return 0xFF2F5BD3;case GC:return 0xFF7C5CFF;case WII:return 0xFF38BDF8;default:return 0xFF14C9AA;
         }
     }
     private int shade(int color,float f){return 0xFF000000|((int)(((color>>16)&255)*f)<<16)|((int)(((color>>8)&255)*f)<<8)|(int)((color&255)*f);}
@@ -832,10 +832,11 @@ public class MainActivity extends Activity {
         animateHero(hero, heroLogo != null ? heroLogo : heroWord, sub, info, chipOn);
     }
     private String catalogMessage(){
+        if(console==Console.SWITCH)return T.english()?"Games from the integrated engine":"Juegos del motor integrado";
         if(drive.stage!=TirsoDrive.Stage.READY)return T.t("Conecta TirsoDrive para actualizar tu colección");
         if(drive.syncing||drive.discovering)return T.t("Actualizando tu colección…");
         if(!drive.error.isEmpty())return drive.error;
-        if(console!=null&&drive.sources.get(console).chatId==0)return T.t("Vincula ")+TelegramCatalog.expectedTitle(console)+T.t(" en TirsoDrive");
+        if(console!=null&&drive.sources.get(console)!=null&&drive.sources.get(console).chatId==0)return T.t("Vincula ")+TelegramCatalog.expectedTitle(console)+T.t(" en TirsoDrive");
         return T.t("Actualizada automáticamente");
     }
     /** Box art shape per console (width / height): DVD cases tall, N64/SNES boxes wide. Same as the phone app. */
@@ -843,7 +844,7 @@ public class MainActivity extends Activity {
         switch (c) {
             case PS2: case GC: case WII: return 0.71f; case PSP: return 0.58f;
             case NES: case MD: case MAME: return 0.72f; case NDS: return 0.89f;
-            case GB: case GBC: case GBA: return 1.0f; default: return 1.38f;   // N64, SNES
+            case GB: case GBC: case GBA: case SWITCH: return 1.0f; default: return 1.38f;   // N64, SNES
         }
     }
     /** Cover picture shown whole (never stretched); the white placeholder and title disappear once it arrives. */
@@ -879,7 +880,8 @@ public class MainActivity extends Activity {
         sub.setSingleLine(true); sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         if (!gba) {
             LinearLayout nameRow = horizontal();
-            if (console != null && !mono) { TextView wm = tv(console.name(), 58, brand(console), fWord); wm.setPadding(0, 0, px(22), 0); nameRow.addView(wm); }
+            if (console == Console.SWITCH) { ImageView mark=new ImageView(this); mark.setScaleType(ImageView.ScaleType.FIT_CENTER); setLogo(mark,console,text); LinearLayout.LayoutParams ml=new LinearLayout.LayoutParams(px(64),px(64)); ml.rightMargin=px(18); nameRow.addView(mark,ml); }
+            else if (console != null && !mono) { TextView wm = tv(console.name(), 58, brand(console), fWord); wm.setPadding(0, 0, px(22), 0); nameRow.addView(wm); }
             nameRow.addView(tv(cname, 52, text, fHead)); titles.addView(nameRow);
         } else { TextView big = tv(games.isEmpty() ? cname : games.get(0).title, 46, text, fHead); big.setSingleLine(true); big.setEllipsize(android.text.TextUtils.TruncateAt.END); titles.addView(big); libBigTitle = big; }
         titles.addView(sub); titleRow.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
@@ -892,6 +894,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, px(64)); cp.leftMargin = px(12); titleRow.addView(chip, cp);
         }
         left.addView(titleRow);
+        if(console==Console.SWITCH) left.addView(button(T.english()?"Manage Switch games":"Gestionar juegos de Switch","switch_manage",()->route("switch_shelf")));
         catalogStatus = tv(catalogMessage(), 20, muted, fBody); catalogStatus.setPadding(0, 0, 0, px(10)); left.addView(catalogStatus);
         ScrollView scroll = new ScrollView(this); scroll.setClipToPadding(false); scroll.setFillViewport(true); activeScroll = scroll;
         LinearLayout grid = vertical(); grid.setPadding(px(8), px(8), px(8), px(24)); scroll.addView(grid);
@@ -945,10 +948,10 @@ public class MainActivity extends Activity {
         infoPanel.addView(art, new LinearLayout.LayoutParams(-1, px(gba ? 250 : 340)));
         TextView title = tv(game.title, 38, gba ? ink : text, fHead); title.setMaxLines(2); title.setEllipsize(android.text.TextUtils.TruncateAt.END); title.setPadding(0, px(22), 0, 0); infoPanel.addView(title);
         String size = game.fileSize > 0 ? android.text.format.Formatter.formatFileSize(this, game.fileSize) : "—";
-        TextView meta = tv(game.console.title + " · " + size, 24, gba ? 0xFF5A5A70 : muted, fBody); meta.setPadding(0, px(8), 0, px(10)); infoPanel.addView(meta);
+        TextView meta = tv(game.console.title + " · " + (game.console==Console.SWITCH ? (game.fileName.isEmpty()?"Peanuts Native":"v"+game.fileName) : size), 24, gba ? 0xFF5A5A70 : muted, fBody); meta.setPadding(0, px(8), 0, px(10)); infoPanel.addView(meta);
         TextView desc = tv(game.description.isEmpty() ? T.t("Sin descripción disponible") : game.description, 24, gba ? 0xFF3A3A50 : muted, fBody); desc.setMaxLines(4); desc.setEllipsize(android.text.TextUtils.TruncateAt.END); infoPanel.addView(desc, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout chips = horizontal(); chips.setPadding(0, px(10), 0, px(14));
-        chips.addView(pill(T.t("Tamaño ") + size, 22, gba ? ink : text, gba ? ov(0x14FFFFFF) : ov(0x14FFFFFF)));
+        if(game.fileSize>0 || game.console!=Console.SWITCH) chips.addView(pill(T.t("Tamaño ") + size, 22, gba ? ink : text, gba ? ov(0x14FFFFFF) : ov(0x14FFFFFF)));
         TextView core = pill(T.t("Núcleo ") + coreName(game.console), 22, gba ? ink : text, gba ? ov(0x14FFFFFF) : ov(0x14FFFFFF));
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2); cp.leftMargin = px(12); chips.addView(core, cp);
         infoPanel.addView(chips);
@@ -1045,6 +1048,7 @@ public class MainActivity extends Activity {
         if (infoPanel != null) { View play = infoPanel.findViewWithTag("panel_play"); if (play != null) play.requestFocusFromTouch(); }
     }
     private void startPlay(Game game) {
+        if (game.console == Console.SWITCH) { selected=game; freshStart=false; if(PeanutsShelf.launch(this,SwitchLibrary.titleId(game))) library.addRecent(game); return; }
         if (!BuildConfig.PHONE) Remote.loading(game);
         selected = game; drive.inspectFile(game); playSelected();
     }
@@ -1358,7 +1362,7 @@ public class MainActivity extends Activity {
 
         LinearLayout c = sGroup(T.t("Juegos"));
         String resSummary = null; boolean resMixed = false;
-        for (Console cn : Console.all()) { if (!library.visible(cn) || cn == Console.MAME) continue; String v = Presets.resolution(this, cn); if (resSummary == null) resSummary = v; else if (!resSummary.equals(v)) resMixed = true; }
+        for (Console cn : Console.all()) { if (!library.visible(cn) || cn == Console.MAME || cn == Console.SWITCH) continue; String v = Presets.resolution(this, cn); if (resSummary == null) resSummary = v; else if (!resSummary.equals(v)) resMixed = true; }
         String resShown = resMixed ? T.t("Personalizada") : T.t("high".equals(resSummary) ? "Alta" : "low".equals(resSummary) ? "Baja" : "Media");
         sItem(c, T.t("Resolución"), resShown + " · " + T.t("Por consola"), "resolution", 0xFF2F6DF6, null, () -> route("resolution"));
         if (BuildConfig.PHONE) {
@@ -1648,7 +1652,7 @@ public class MainActivity extends Activity {
             if (!PhoneGames.canReadFolders()) { Toast.makeText(this, T.t("Primero permite el acceso a los archivos."), Toast.LENGTH_LONG).show(); return; }
             scanFolders(true); render(); });
         for (String u : unsorted) phoneRow(new java.io.File(u).getName(), T.t("Sin clasificar · toca para elegir la consola"), "unsorted_" + u.hashCode(), () -> {
-            Console[] all = Console.all(); String[] names = new String[all.length]; for (int i = 0; i < all.length; i++) names[i] = all[i].title;
+            Console[] all = Console.coreConsoles(); String[] names = new String[all.length]; for (int i = 0; i < all.length; i++) names[i] = all[i].title;
             new AlertDialog.Builder(this).setTitle(new java.io.File(u).getName()).setItems(names, (d, w) -> { PhoneGames.choose(this, u, all[w]); scanFolders(false); }).show();
         });
         phoneSection(T.t("JUEGOS DE TELEGRAM"));
@@ -1971,10 +1975,10 @@ public class MainActivity extends Activity {
         String[] ids = {"low", "medium", "high"}, labels = {T.t("Baja"), T.t("Media"), T.t("Alta")};
         LinearLayout all = sGroup(T.t("Todas"));
         sItem(all, T.t("Todas las consolas"), T.t("Cambia todas a la vez"), "res_ALL", 0xFF2F6DF6, null, () ->
-            new AlertDialog.Builder(this).setTitle(T.t("Todas las consolas")).setItems(labels, (d, w) -> { for (Console x : Console.all()) Presets.setResolution(this, x, ids[w]); lastFocus = "res_ALL"; render(); }).show());
+            new AlertDialog.Builder(this).setTitle(T.t("Todas las consolas")).setItems(labels, (d, w) -> { for (Console x : Console.coreConsoles()) Presets.setResolution(this, x, ids[w]); lastFocus = "res_ALL"; render(); }).show());
         LinearLayout g = sGroup(T.t("Por consola"));
         for (Console c : Console.all()) {
-            if (!library.visible(c) || c == Console.MAME) continue;
+            if (!library.visible(c) || c == Console.MAME || c == Console.SWITCH) continue;
             String v = Presets.resolution(this, c); int idx = java.util.Arrays.asList(ids).indexOf(v);
             sItem(g, c.title, idx < 0 ? v : labels[idx], "res_" + c.name(), brand(c), null, () ->
                 new AlertDialog.Builder(this).setTitle(c.title).setSingleChoiceItems(labels, idx, (d, w) -> { Presets.setResolution(this, c, ids[w]); d.dismiss(); lastFocus = "res_" + c.name(); render(); }).show());
@@ -2253,6 +2257,7 @@ public class MainActivity extends Activity {
     @Override protected void onStop(){if(dockPanel!=null)dockPanel.stop();if(drive!=null)drive.appVisible(false);super.onStop();}
     @Override protected void onResume(){
         super.onResume();
+        if (BuildConfig.PHONE && library!=null && root!=null && page!=null && !page.equals("loading")) { library=new Library(this); if(console==Console.SWITCH || page.equals("home")) render(); }
         if(BuildConfig.PHONE&&page!=null&&page.equals("phone")&&root!=null)render();   // back from the file access setting
         if(drive!=null)Screenshots.uploadPending(this,drive);
         if(drive!=null)drive.inMenu();

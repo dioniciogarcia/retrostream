@@ -96,7 +96,7 @@ internal object PhoneGames {
                 val chosen = p.getString("choice_${f.absolutePath}", null)?.let { runCatching { Console.valueOf(it) }.getOrNull() }
                 val console = chosen ?: detect(f)
                 if (console == null) { if (looksLikeGame(f)) unsorted += f.absolutePath; continue }
-                if (!Console.all().contains(console)) continue
+                if (!Console.coreConsoles().contains(console)) continue
                 val stem = f.name.substringBeforeLast('.').trim()
                 val id = "local:" + GameStorage.hash(f.absolutePath.toByteArray()).take(24)
                 games += Game(id, stem, console, T.t("En tu teléfono · ") + f.name, stem, 0, 0, 0, 0, f.name, f.length())

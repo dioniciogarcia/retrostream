@@ -129,6 +129,7 @@ class PhoneActivity : Activity() {
         val want = if (lockLand) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         if (requestedOrientation != want) requestedOrientation = want
         library = Library(this)
+        if (library.games.any { it.console == Console.SWITCH && !GameMeta.looked(this, it) }) scrape()
         if (drive.ready()) SaveBackups.uploadAll(this, drive, { }, { _, _ -> })
         Screenshots.uploadPending(this, drive)
         render()
@@ -204,7 +205,7 @@ class PhoneActivity : Activity() {
     /** The console's logo in the style chosen in Settings (color, mono outline); null for "text only". */
     private fun logo(c: Console, onColor: Boolean): ImageView? {
         val st = logoStyle(); if (st == "text") return null
-        val pick = if (st == "mono" || (onColor && st != "color")) "logom_" else "logoc_"
+        val pick = if ((c == Console.SWITCH && onColor) || st == "mono" || (onColor && st != "color")) "logom_" else "logoc_"
         val id = resources.getIdentifier(pick + c.logo, "drawable", packageName).takeIf { it != 0 }
             ?: resources.getIdentifier("logo_${c.logo}", "drawable", packageName)
         if (id == 0) return null
@@ -227,7 +228,7 @@ class PhoneActivity : Activity() {
     private fun coverRatio(c: Console): Float = when (c) {
         Console.PS2, Console.GC, Console.WII -> 0.71f; Console.PSP -> 0.58f
         Console.NES, Console.MD, Console.MAME -> 0.72f; Console.NDS -> 0.89f
-        Console.GB, Console.GBC, Console.GBA -> 1.0f; Console.N64, Console.SNES -> 1.38f
+        Console.GB, Console.GBC, Console.GBA, Console.SWITCH -> 1.0f; Console.N64, Console.SNES -> 1.38f
     }
     /** A frame whose height follows its width at the console's cover shape. */
     private inner class CoverFrame(private val ratio: Float) : FrameLayout(this@PhoneActivity) {
@@ -407,7 +408,7 @@ class PhoneActivity : Activity() {
     private fun connected(col: LinearLayout) {
         col.addView(tv(T.t("Sesión conectada"), 15f, p.muted).apply { setPadding(0, dp(4), 0, dp(14)) })
         col.addView(tv(if (drive.discovering || drive.syncing) T.t("Buscando tus grupos TD - ROMs…") else drive.status, 13f, p.muted).apply { gravity = Gravity.CENTER })
-        for (c in Console.all()) {
+        for (c in Console.coreConsoles()) {
             val s = drive.sources[c] ?: continue
             val row = horizontal(); row.setPadding(dp(14), dp(10), dp(14), dp(10))
             row.addView(tv(c.title, 15f, p.text, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
@@ -556,9 +557,6 @@ class PhoneActivity : Activity() {
     private fun consolesPage() {
         val outer = vertical()
         outer.addView(header(T.t("Consolas"), true))
-        if (BuildConfig.PHONE) outer.addView(button("Nintendo Switch  ·  Peanuts Native", "peanuts") {
-            startActivity(Intent(this, PeanutsShelf::class.java))
-        })
         val list = visibleConsoles()
         outer.addView(scroll(vertical().apply { setPadding(0, 0, 0, dp(16)); addView(if (landscape) consoleGridCols(list, 5) else consoleGrid(list)) }), LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(outer)
@@ -737,6 +735,12 @@ class PhoneActivity : Activity() {
         val title = when { source == "fav" -> T.t("Favoritos"); source == "later" -> T.t("Jugar después"); source == "col" -> collectionName; c == null -> T.t("Biblioteca"); else -> shortName(c) } + if (query.isNotEmpty()) " · \"$query\"" else ""
         val outer = vertical()
         outer.addView(header(title, true))
+        if (c == Console.SWITCH) {
+            val bar = horizontal(); bar.gravity = Gravity.CENTER_VERTICAL; bar.setPadding(dp(16), 0, dp(16), dp(8))
+            logo(c, false)?.let { bar.addView(it, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) }) }
+            bar.addView(tv("Nintendo Switch", 16f, p.text, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            bar.addView(button(if (T.english()) "Manage" else "Gestionar", "switch_manage") { startActivity(Intent(this, PeanutsShelf::class.java)) }); outer.addView(bar)
+        }
         val base = if (source == "fav") library.filtered(c, true, query) else library.filtered(c, false, query)
         if (source == "fav" || source == "col" || source == "later") {
             // Favorites, Play later and your collections, one tap apart.
@@ -752,9 +756,9 @@ class PhoneActivity : Activity() {
             val chips = horizontal(); chips.setPadding(dp(16), 0, dp(16), dp(8))
             val tg = base.count { it.telegramAccount != 0L }; val ph = base.count { it.id.startsWith("local:") }
             chips.addView(chip(T.t("Todos") + " ${base.size}", source == "all", "chip_all") { source = "all"; render() })
-            chips.addView(chip("Telegram $tg", source == "telegram", "chip_tg") { source = "telegram"; render() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
-            if (ph > 0 || source == "phone") chips.addView(chip(T.t("Teléfono") + " $ph", source == "phone", "chip_ph") { source = "phone"; render() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
-            chips.addView(chip("✓ " + T.t("Descargados"), downloadedOnly, "chip_dl") { downloadedOnly = !downloadedOnly; render() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+            if (c != Console.SWITCH) chips.addView(chip("Telegram $tg", source == "telegram", "chip_tg") { source = "telegram"; render() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+            if (c != Console.SWITCH && (ph > 0 || source == "phone")) chips.addView(chip(T.t("Teléfono") + " $ph", source == "phone", "chip_ph") { source = "phone"; render() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+            if (c != Console.SWITCH) chips.addView(chip("✓ " + T.t("Descargados"), downloadedOnly, "chip_dl") { downloadedOnly = !downloadedOnly; render() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
             chips.addView(chip("⇅ " + sortLabel(), false, "chip_sort") { chooseSort() }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
             outer.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) })
         }
@@ -849,6 +853,7 @@ class PhoneActivity : Activity() {
         box.addView(row)
     }
     private fun meta(g: Game): String {
+        if (g.console == Console.SWITCH) return listOf(g.console.title, "Peanuts Native", g.fileName.takeIf { it.isNotBlank() }?.let { "v$it" }).filterNotNull().joinToString(" · ")
         val src = when { g.id.startsWith("local:") -> T.t("en tu teléfono"); g.id in PhoneGames.kept(this).map { it[0] as String } -> T.t("guardado en el teléfono"); else -> "Telegram" }
         val size = if (g.fileSize > 0) " · " + android.text.format.Formatter.formatShortFileSize(this, g.fileSize) else ""
         return g.console.title + " · " + src + size
@@ -892,6 +897,11 @@ class PhoneActivity : Activity() {
     private var lastBytes = 0L; private var lastAt = 0L; private var speed = 0.0
 
     private fun play(g: Game) {
+        if (g.console == Console.SWITCH) {
+            selected = g; freshStart = false
+            if (PeanutsShelf.launch(this, SwitchLibrary.titleId(g))) library.addRecent(g)
+            return
+        }
         if (TemporaryRoms.busy()) { root.postDelayed({ play(g) }, 150); return }
         selected = g; disc = null; discJson = null
         drive.inspectFile(g)
@@ -1689,6 +1699,7 @@ class PhoneActivity : Activity() {
         if(BuildConfig.PHONE) {
             val output=group(col,"RetroStream Dock")
             row(output,"Dock Mode","HDMI  ·  Panel  ·  Pantalla negra","s_dock",0xffe60035.toInt()) { dock.settings() }
+            row(output,"Nintendo Switch","Peanuts Native · " + (if (T.english()) "Manage games" else "Gestionar juegos"),"s_switch",0xffe60012.toInt()) { startActivity(Intent(this, PeanutsShelf::class.java)) }
         }
         val a = group(col, T.t("Apariencia"))
         row(a, T.t("Tema"), T.t(themeName()), "s_theme", 0xFF7A4DFF.toInt()) {
@@ -1762,7 +1773,7 @@ class PhoneActivity : Activity() {
         val g = group(col, T.t("Por consola"))
         val labels = mapOf("low" to T.t("Baja"), "medium" to T.t("Media"), "high" to T.t("Alta"))
         for (c in Console.all()) {
-            if (!library.visible(c) || c == Console.MAME) continue
+            if (!library.visible(c) || c == Console.MAME || c == Console.SWITCH) continue
             val v = Presets.resolution(this, c)
             row(g, c.title, labels[v] ?: v, "res_${c.name}", c.color) {
                 val keys = arrayOf("low", "medium", "high")
@@ -1790,7 +1801,7 @@ class PhoneActivity : Activity() {
             if (!PhoneGames.canReadFolders()) toast(T.t("Primero permite el acceso a los archivos.")) else { scanFolders(true); render() }
         }
         for (u in unsorted) row(f, File(u).name, T.t("Sin clasificar · toca para elegir la consola"), "uns_${u.hashCode()}", 0xFFF0B455.toInt()) {
-            val all = Console.all()
+            val all = Console.coreConsoles()
             AlertDialog.Builder(this).setTitle(File(u).name).setItems(all.map { it.title }.toTypedArray()) { _, w -> PhoneGames.choose(this, u, all[w]); scanFolders(true) }.show()
         }
         val t = group(col, T.t("Juegos de Telegram"))

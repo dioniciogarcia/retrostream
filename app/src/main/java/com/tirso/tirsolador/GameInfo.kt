@@ -43,7 +43,7 @@ object GameInfo {
     private val CREAM_INK = Color.parseColor("#1A1712")
 
     private val CONSOLES = mapOf(
-        "n64" to "Nintendo 64", "nds" to "Nintendo DS", "gba" to "Game Boy Advance", "gb" to "Game Boy",
+        "switch" to "Nintendo Switch", "n64" to "Nintendo 64", "nds" to "Nintendo DS", "gba" to "Game Boy Advance", "gb" to "Game Boy",
         "gbc" to "Game Boy Color", "snes" to "Super Nintendo", "nes" to "NES", "md" to "Sega Mega Drive", "mame" to "MAME",
     )
     private val MONTHS = arrayOf("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -106,6 +106,8 @@ object GameInfo {
         if (sub.isNotBlank()) body.addView(text(sub, 13f, MUTED).apply { setPadding(0, dp(4f), 0, 0) })
 
         val chips = mutableListOf<String>()
+        info.optString("engine").takeIf { it.isNotBlank() }?.let { chips += it }
+        info.optString("version").takeIf { it.isNotBlank() }?.let { chips += "v$it" }
         info.optString("genre").takeIf { it.isNotBlank() }?.let { chips += it }
         info.optInt("players", 0).takeIf { it > 0 }?.let { chips += if (it == 1) "1 player" else "1–$it players" }
         info.optInt("year", 0).takeIf { it > 0 }?.let { y ->

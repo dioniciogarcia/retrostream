@@ -111,6 +111,7 @@ object Presets {
         val flat = when (res) { "low" -> "default"; "high" -> "smooth"; else -> "sharp" }
         val base = GameConfig(title = title, core = "", pad = "snes", consoleName = console.title, shader = flat)
         return when (console) {
+            Console.SWITCH -> base // launched by Peanuts, not libretro
             Console.N64 -> base.copy(core = "libmupen64plus_next_gles3_libretro_android.so", pad = "n64", shader = "default",
                 variables = n64(res), screenMode = "overlay", aspect = 4f / 3f)
             Console.NDS -> base.copy(core = "libmelondsds_libretro_android.so", pad = "nds", variables = NDS,

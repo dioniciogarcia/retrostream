@@ -38,6 +38,11 @@ public final class Library {
                 List<Game> found = parse(local);
                 if (!found.isEmpty()) { if (demo) { games.clear(); demo = false; } games.addAll(found); }
             }
+            if (BuildConfig.PHONE) {
+                games.removeIf(g -> g.console == Console.SWITCH);
+                List<Game> found = SwitchLibrary.games(context);
+                if (!found.isEmpty()) { if (demo) { games.clear(); demo = false; } games.addAll(found); }
+            }
             if (!demo) {
                 for (int i = 0; i < games.size(); i++) games.set(i, GameMeta.apply(context, games.get(i)));
                 java.util.Collections.sort(games, (a, b) -> a.title.compareToIgnoreCase(b.title));
@@ -70,7 +75,7 @@ public final class Library {
     public void importCatalog(String json) throws JSONException {
         List<Game> valid = parse(json);
         prefs.edit().putString("catalog", json).apply();
-        games.clear(); games.addAll(valid); demo = false;
+        games.clear(); games.addAll(valid); games.removeIf(g -> g.console == Console.SWITCH); games.addAll(SwitchLibrary.games(context)); demo = false;
     }
     public boolean dark() { return prefs.getBoolean("dark", true); }
     public boolean dark(String themeKey) { return prefs.getBoolean("dark_" + themeKey, !themeKey.equals("gba")); }

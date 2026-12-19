@@ -37,6 +37,7 @@ final class Artwork {
     }
     /** Where the cover of a game is kept once it has been shown (null name = none). */
     static File cacheFile(Context context, Console console, String coverName) {
+        if (console == Console.SWITCH) return SwitchLibrary.cover(context, coverName);
         try {
             String url = "https://thumbnails.libretro.com/" + path(console.thumbnailSystem) + "/Named_Boxarts/" + path(coverName) + ".png";
             StringBuilder hash = new StringBuilder();
@@ -58,6 +59,7 @@ final class Artwork {
     }
     /** The cached cover of a game (any of the names libretro may know it by), or null. */
     File cachedCover(Game game) {
+        if (game.console == Console.SWITCH) return SwitchLibrary.cover(appContext, SwitchLibrary.titleId(game));
         try {
             for (String name : GameMeta.coverNames(appContext, game)) {
                 File f = new File(directory, hashOf(urlFor(game.console, name)) + ".png");
@@ -73,6 +75,13 @@ final class Artwork {
         final String tag = game.id + "|" + game.coverName + "|" + String.join(",", kinds); view.setTag(tag);
         final int maxDim = kinds.length > 1 ? 360 : 700;
         Bitmap cached = memory.get(tag); if (cached != null) { view.setImageBitmap(cached); reveal(view); return; }
+        if (game.console == Console.SWITCH) {
+            disk.execute(() -> { try {
+                byte[] bytes = fetch(game, kinds);
+                if (bytes != null) show(tag, view, bytes, maxDim);
+            } catch (Exception ignored) {} });
+            return;
+        }
         // 1) pictures already saved on the device appear straight away, never waiting behind downloads
         disk.execute(() -> {
             try {
@@ -120,6 +129,11 @@ final class Artwork {
     }
     /** First picture libretro has for the game among the kinds (saved on the device); null when there is none. */
     private byte[] fetch(Game game, String... kinds) throws Exception {
+        if (game.console == Console.SWITCH) {
+            File file = SwitchLibrary.image(appContext, game, kinds);
+            if (file == null) return null;
+            try (InputStream in = new java.io.FileInputStream(file)) { return Library.readLimited(in, 12_000_000); }
+        }
         for (String kind : kinds) {
             if (skipKind(game, kind)) continue;
             for (String name : GameMeta.coverNames(appContext, game)) {
@@ -180,6 +194,11 @@ final class Artwork {
     }
     /** Screenshot / title screen of a game from libretro (null when there is none). */
     Bitmap snapshot(Game game, String kind) {
+        if (game.console == Console.SWITCH) {
+            if (!kind.equals("Named_Logos") && !kind.equals("Named_Boxarts")) return null;
+            File file = SwitchLibrary.cover(appContext, SwitchLibrary.titleId(game));
+            return file == null ? null : BitmapFactory.decodeFile(file.getPath());
+        }
         try {
             for (String name : GameMeta.coverNames(appContext, game)) {
                 String url = "https://thumbnails.libretro.com/" + path(game.console.thumbnailSystem) + "/" + kind + "/" + path(name) + ".png";

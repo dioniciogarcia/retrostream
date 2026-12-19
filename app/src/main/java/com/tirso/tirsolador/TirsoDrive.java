@@ -58,7 +58,7 @@ final class TirsoDrive {
     private final Map<Integer,Game> playAfterDelete=new HashMap<>();
     private TirsoDrive(Context context){
         this.context=context;prefs=context.getSharedPreferences("tirsodrive",Context.MODE_PRIVATE);secrets=new SecretStore(context);
-        for(Console c:Console.all())sources.put(c,new Source(c));
+        for(Console c:Console.coreConsoles())sources.put(c,new Source(c));
     }
     void attach(Listener listener){this.listener=listener;}
     void detach(Listener listener){if(this.listener==listener)this.listener=null;}
@@ -464,7 +464,7 @@ final class TirsoDrive {
     void cancelSync(){if(syncing||discovering){generation++;syncing=false;discovering=false;status=T.t("Actualización cancelada. Se conservó el catálogo anterior.");publish(false);}}
     void inspectFile(Game game){if(stage==Stage.READY&&game.telegramAccount==accountId&&game.fileId>0){watchedFiles.add(game.fileId);send(new TdApi.GetFile(game.fileId),r->{if(r instanceof TdApi.File)fileUpdated((TdApi.File)r);});}}
     TdApi.File file(Game game){TdApi.File f=files.get(game.fileId);return f!=null&&f.local.isDownloadingCompleted&&!new File(f.local.path).isFile()?null:f;}
-    boolean owns(Game game){Source s=sources.get(game.console);return stage==Stage.READY&&game.telegramAccount==accountId&&s.chatId==game.chatId&&game.fileId>0;}
+    boolean owns(Game game){Source s=sources.get(game.console);return s!=null&&stage==Stage.READY&&game.telegramAccount==accountId&&s.chatId==game.chatId&&game.fileId>0;}
     void download(Game game){
         if(deletingFiles.contains(game.fileId)){playAfterDelete.put(game.fileId,game);return;}
         if(!owns(game)){error=T.t("Conecta la cuenta y el grupo de este juego antes de jugar.");publish(false);return;}
