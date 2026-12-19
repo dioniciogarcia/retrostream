@@ -11,3 +11,12 @@ Samsung pass_through is read only when available. A flag, a near-zero current or
 ## Switch
 
 Use Switch in the TV header. Select the folder previously created in the Peanuts Native Frontend settings. The system picker runs on the phone. The TV shows entries whose filenames end with a bracketed 16-digit hex title ID and .nutshell. Press A to send that ID to the installed Peanuts Native app. It manages its own saves, display and controller routing. Test Back, refresh and missing permissions. No ROMs are copied.
+
+
+## Switch HDMI beta
+
+Start from the TV library. The frontend carries its presentation display ID through pack, driver and user selection; the game stays in its phone activity and places its original root and Vulkan SurfaceView in an independent HDMI Presentation. The dashboard remains on the phone. The 720p Switch HDMI option (default on) limits only the presentation buffer, not guest resolution, driver, or FPS; turn it off for a 1080p ceiling. The companion is disabled for this dock launch. The existing handheld paths are unchanged.
+
+If the app is backgrounded and resumed, its presentation is shown again; if it was disconnected, the root returns to the phone. For the same still-running dock title, use Restore HDMI output in the game menu (pauses the running host before moving the view), or use the phone's Cast menu / Settings → Send to HDMI display to reopen the TV library without unplugging. Android may suspend a game when another app takes the foreground; no promise of background gameplay. Test same-title resume, controller input, HDMI removal, game exit and phone-only fallback.
+
+Battery dashboard turns amber at 43 °C. While independently docked, the game warns once when battery reaches 43 °C or Android reports severe thermal status; this is a conservative advisory, not a device safety limit or automatic throttling. Pause and cool the phone if it becomes hot. No charging, thermal limits, or GPU driver settings are changed.

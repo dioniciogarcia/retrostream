@@ -375,3 +375,110 @@ inject("dev/nxnative/android/GameActivity.java",
        '            Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host\'s [vk] driver line says which ran)");',
        '''            Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
             if (!dev.peanuts.build.ShaderCapture.active(this)) Native.note("RetroStream performance profile: " + RetroPerformance.label(this,id) + " (optional render scale ceiling; user env overrides take precedence)");''')
+
+
+# Beta dock: preserve the actual RetroStream presentation display through the
+# frontend validation / user picker / fallback and keep the native game's activity
+# on the phone. A Samsung mirror-only HDMI display may refuse an activity launch
+# even when it accepts a Presentation.
+(app/"src/main/java/dev/nxnative/android/RetroDock.java").write_text((here/"RetroDock.java").read_text())
+inject("dev/nxnative/android/FrontendLaunch.java",
+       '        dev.peanuts.Screens.startGame(this, play); overridePendingTransition(0,0);',
+       '''        if(getIntent().hasExtra("rs_dock_display")) play.putExtra("rs_dock_display",getIntent().getIntExtra("rs_dock_display",-1)).putExtra("console","SWITCH");
+        dev.peanuts.Screens.startGame(this, play); overridePendingTransition(0,0);''')
+inject("dev/nxnative/android/FrontendLaunch.java",
+       '        if (game != null) h.putExtra("frontend_game", game.getPath()).putExtra("retrostream_fallback",true);',
+       '''        if(getIntent().hasExtra("rs_dock_display")) h.putExtra("rs_dock_display",getIntent().getIntExtra("rs_dock_display",-1));
+        if (game != null) h.putExtra("frontend_game", game.getPath()).putExtra("retrostream_fallback",true);''')
+inject("dev/nxnative/android/MainActivity.java",
+       '        if(retroStreamDirect) intent.putExtra("frontend",true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);',
+       '''        if(retroStreamDirect) {
+            intent.putExtra("frontend",true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            if(getIntent().hasExtra("rs_dock_display")) intent.putExtra("rs_dock_display",getIntent().getIntExtra("rs_dock_display",-1)).putExtra("console","SWITCH");
+        }''')
+inject("dev/peanuts/Screens.java",
+       '        int own = displayOf(launcher);',
+       '''        if(intent.hasExtra("rs_dock_display")) {
+            GameReturn.startedOn(launcher, Display.INVALID_DISPLAY);
+            launcher.startActivity(new Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+        int own = displayOf(launcher);''')
+# Keep the required pack upgrade and session start clock. The embedded dock
+# presentation owns HDMI; no second companion or automatic display move can
+# compete for that window in this launch. Normal handheld starts are untouched.
+inject("dev/peanuts/Companion.java",
+       '        startedAt = android.os.SystemClock.elapsedRealtime();',
+       '''        startedAt = android.os.SystemClock.elapsedRealtime();
+        if(game.getIntent().hasExtra("rs_dock_display")) { stopped=true; return; }''')
+inject("dev/peanuts/Companion.java",
+       '    public static boolean inMenu(Activity game) {',
+       '''    public static boolean inMenu(Activity game) {
+        if(game.getIntent().hasExtra("rs_dock_display")) return false;''')
+inject("dev/nxnative/android/GameActivity.java",
+       '    private SurfaceView gameSurface;',
+       '    private RetroDock rsDock;\n    private SurfaceView gameSurface;')
+inject("dev/nxnative/android/GameActivity.java",
+       '        dev.peanuts.CompanionBeside.attach(this, root, surface, controls);',
+       '        if(!getIntent().hasExtra("rs_dock_display")) dev.peanuts.CompanionBeside.attach(this, root, surface, controls);')
+inject("dev/nxnative/android/GameActivity.java",
+       '        setContentView(root);\n        dev.peanuts.TvPicture.fit(this);',
+       '''        if(getIntent().hasExtra("rs_dock_display") && !dev.peanuts.build.ShaderCapture.active(this))
+            rsDock=new RetroDock(this,root,surface);
+        if(rsDock==null || !rsDock.initial()) { if(root.getParent()==null) setContentView(root); }
+        if(rsDock==null || !rsDock.active()) dev.peanuts.TvPicture.fit(this);''')
+inject("dev/nxnative/android/GameActivity.java",
+       '        dev.peanuts.Companion.env(this, id, env);',
+       '''        if(rsDock!=null) env.add("PN_COMPANION=off"); else dev.peanuts.Companion.env(this, id, env);''')
+inject("dev/nxnative/android/GameActivity.java",
+       '        super.onStart();\n        if (!started) return;',
+       '''        super.onStart();
+        if(rsDock!=null) rsDock.resume();
+        if (!started) return;''')
+inject("dev/nxnative/android/GameActivity.java",
+       '        super.onResume();\n        resumedNow = true;',
+       '''        super.onResume();
+        if(rsDock!=null && rsDock.pending()) restoreHdmi();
+        resumedNow = true;''')
+inject("dev/nxnative/android/GameActivity.java",
+       '        super.onStop();\n    }\n    @Override public void onConfigurationChanged',
+       '''        if(rsDock!=null) rsDock.stop();
+        super.onStop();
+    }
+    @Override public void onConfigurationChanged''')
+inject("dev/nxnative/android/GameActivity.java",
+       '        dev.peanuts.TvPicture.fit(this);   // PEANUTS: the game moved to a TV or back to the device\'s screen (#358)',
+       '''        if(rsDock!=null && rsDock.active()) rsDock.rotate(); else dev.peanuts.TvPicture.fit(this);''')
+inject("dev/nxnative/android/GameActivity.java",
+       '        super.onDestroy();\n    }\n\n    /** Play on another game',
+       '''        if(rsDock!=null) rsDock.release();
+        super.onDestroy();
+    }
+
+    /** Play on another game''')
+inject("dev/nxnative/android/GameActivity.java",
+       '        if (want == null || want.equals(have)) return;',
+       '''        if (want == null || want.equals(have)) {
+            if(rsDock!=null && i.hasExtra("rs_dock_display")) rsDock.request(i.getIntExtra("rs_dock_display",-1));
+            return;
+        }''')
+inject("dev/nxnative/android/GameActivity.java",
+       '    /** The in-game panel\'s Pause */',
+       '''    void restoreHdmi() {
+        if(rsDock==null) return;
+        if(rsDock.active()) { rsDock.send(); rsDock.resume(); return; }
+        if(dev.peanuts.local.LocalStart.active()) {
+            android.widget.Toast.makeText(this,"HDMI output cannot move during a local multiplayer session.",android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        if(started) { releaseGameInput(); pause(); }
+        rsDock.send();
+    }
+
+    /** The in-game panel's Pause */''')
+inject("dev/nxnative/android/InGamePanel.java",
+       '        rows.add(new GameMenu.Item("play", "Back to the game", false, () -> menu.close(null)));',
+       '''        rows.add(new GameMenu.Item("play", "Back to the game", false, () -> menu.close(null)));
+        if(a instanceof GameActivity && a.getIntent().hasExtra("rs_dock_display"))
+            rows.add(new GameMenu.Item("display", "Restore HDMI output", false, () -> menu.close(() -> ((GameActivity)a).restoreHdmi())));''')
+print("Embedded Switch independent HDMI presentation and reconnect controls prepared")

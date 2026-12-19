@@ -1178,6 +1178,11 @@ class PhoneActivity : Activity() {
         col.addView(View(this).apply { background = round(p.muted, 2f); alpha = .5f }, LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12) })
         col.addView(tv(if (game != null) T.t("Jugar en") else T.t("Tus TV y PC"), 18f, p.text, bold = true))
         col.addView(tv(if (game != null) game.title else T.t("Dispositivos con RetroStream en tu red Wi-Fi"), 13f, p.muted).apply { setPadding(0, dp(3), 0, dp(10)) })
+        if(game==null && dock.hasMonitor()) {
+            col.addView(button(if(T.english()) "Send to HDMI display" else "Enviar a pantalla HDMI","cast_hdmi",true) {
+                dialog.dismiss(); dock.sendToTV()
+            },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) })
+        }
         val list = vertical(); col.addView(list)
         val status = tv(T.t("Buscando en tu Wi-Fi…"), 13f, p.muted).apply { setPadding(dp(4), dp(10), 0, dp(10)) }
         list.addView(status)
@@ -1749,6 +1754,7 @@ class PhoneActivity : Activity() {
     private fun settingsPage() = page(T.t("Ajustes")) { col ->
         if(BuildConfig.PHONE) {
             val output=group(col,"RetroStream Dock")
+            if(dock.hasMonitor()) row(output,if(T.english()) "Send to HDMI display" else "Enviar a pantalla HDMI",null,"s_hdmi",0xffe60035.toInt()) { dock.sendToTV() }
             row(output,"Dock Mode","HDMI  ·  Panel  ·  Pantalla negra","s_dock",0xffe60035.toInt()) { dock.settings() }
             row(output,"Nintendo Switch", "Switch Native · " + (if (T.english()) "Manage games" else "Gestionar juegos"),"s_switch",0xffe60012.toInt()) { openSwitchManage("settings") }
         }

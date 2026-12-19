@@ -1052,7 +1052,7 @@ public class MainActivity extends Activity {
         if (infoPanel != null) { View play = infoPanel.findViewWithTag("panel_play"); if (play != null) play.requestFocusFromTouch(); }
     }
     private void startPlay(Game game) {
-        if (game.console == Console.SWITCH) { selected=game; freshStart=false; if(PeanutsShelf.launch(this,SwitchLibrary.titleId(game))) {switchLaunchPending=true;library.addRecent(game);} return; }
+        if (game.console == Console.SWITCH) { selected=game; freshStart=false; if(PeanutsShelf.launch(this,SwitchLibrary.titleId(game),dockedTV()?dockPanel.getDisplayId():-1)) {switchLaunchPending=true;library.addRecent(game);} return; }
         if (!BuildConfig.PHONE) Remote.loading(game);
         selected = game; drive.inspectFile(game); playSelected();
     }
@@ -2247,12 +2247,10 @@ public class MainActivity extends Activity {
             rememberLibrary();
             switchSleeping=true;
             artwork.suspendForGame();
-            // Keep the HDMI presentation/content attached, but stop background
-            // artwork work. A hidden local library can release its views too.
-            if(!dockedTV()){
-                root.removeAllViews();
-                activeScroll=null;infoPanel=null;content=null;body=null;catalogStatus=null;
-            }
+            // Keep the presentation container, not the decoded library views.
+            // onResume reconstructs the library and restores its focus and scroll.
+            root.removeAllViews();
+            activeScroll=null;infoPanel=null;content=null;body=null;catalogStatus=null;
         }
         super.onStop();
     }

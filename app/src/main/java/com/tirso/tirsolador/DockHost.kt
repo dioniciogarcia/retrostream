@@ -43,11 +43,40 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
     private var libraryView:View?=null
     private var redraw:(()->Unit)?=null
     private var manualOff=false
+    private var switchSurface: SurfaceView? = null
+    private var mountedContent: View? = null
+    private var lastSurfaceSize = ""
     private var listening=false
     private var dialog:AlertDialog?=null
     private fun monitor()=dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull {
         it.isValid && it.displayId!=Display.DEFAULT_DISPLAY && it.displayId!=host.windowManager.defaultDisplay.displayId &&
             it.flags and Display.FLAG_PRIVATE==0
+    }
+    fun hasMonitor() = monitor()!=null
+    fun sendToTV() {
+        if(monitor()==null) { Toast.makeText(host,"HDMI no disponible",Toast.LENGTH_SHORT).show(); return }
+        manualOff=false; connect(true)
+    }
+    fun switchVideo(surface:SurfaceView) { switchSurface=surface }
+    private fun fitSwitchVideo(d:Display?) {
+        val surface=switchSurface ?: return
+        if(d==null) {
+            if(lastSurfaceSize!="") surface.holder.setSizeFromLayout()
+            lastSurfaceSize=""
+            return
+        }
+        val maxW=if(prefs.getBoolean("switch_hd_720",true)) 1280 else 1920
+        val maxH=if(prefs.getBoolean("switch_hd_720",true)) 720 else 1080
+        val w=d.mode.physicalWidth.coerceAtLeast(1)
+        val h=d.mode.physicalHeight.coerceAtLeast(1)
+        val scale=minOf(1.0,maxW.toDouble()/w,maxH.toDouble()/h)
+        val fw=(w*scale).toInt().coerceAtLeast(1)
+        val fh=(h*scale).toInt().coerceAtLeast(1)
+        val size="${fw}×${fh}"
+        if(lastSurfaceSize==size) return
+        surface.holder.setFixedSize(fw,fh)
+        lastSurfaceSize=size
+        android.util.Log.i("RetroStreamDock","Switch HDMI buffer $size, display ${d.name} ${w}×${h}")
     }
     private val changes=object:DisplayManager.DisplayListener {
         override fun onDisplayAdded(id:Int) { if(monitor()?.displayId==id) { manualOff=false; connect() } }
@@ -64,13 +93,15 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         val d=monitor() ?: return
         dialog?.dismiss()
         manualOff=true
-        host.startActivity(Intent(host,MainActivity::class.java).putExtra("dockTV",d.displayId))
+        runCatching { host.startActivity(Intent(host,MainActivity::class.java).putExtra("dockTV",d.displayId)) }.onFailure { manualOff=false; Toast.makeText(host,"HDMI no disponible",Toast.LENGTH_SHORT).show() }
     }
     private fun restore(v:View) {
         if(host is MainActivity) { host.finish(); return }
         release()
+        fitSwitchVideo(null)
         (v.parent as? ViewGroup)?.removeView(v)
         host.setContentView(v)
+        if(switchSurface!=null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         v.requestLayout()
         redraw?.invoke()
     }
@@ -112,6 +143,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         item("Energía y bypass") { energy() }
         toggle("auto","Abrir en TV automáticamente",true)
         toggle("black","Iniciar con pantalla negra",false)
+        toggle("switch_hd_720","Switch HDMI · salida ligera 720p (próximo inicio)",true)
         val times=intArrayOf(5,15,30,60,0)
         val labels=times.map { if(it==0) "Manual" else "$it s" }.toTypedArray()
         val index=times.indexOf(prefs.getInt("timeout",15)).coerceAtLeast(0)
@@ -172,11 +204,15 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
                     Toast.makeText(host,"HDMI desconectado",Toast.LENGTH_SHORT).show()
                 }
             }
+            fitSwitchVideo(d)
+            if(switchSurface!=null && Build.VERSION.SDK_INT>=30) screen.window?.setPreferMinimalPostProcessing(true)
             screen.show()
             output=screen
+            mountedContent=content
         } catch(e:RuntimeException) {
             p?.dismiss()
             (content.parent as? ViewGroup)?.removeView(content)
+            fitSwitchVideo(null)
             ui.post { error(e) }
             return false
         }
@@ -193,7 +229,11 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
             dm.registerDisplayListener(changes,ui); listening=true
             if(!active) connect()
         }
-        output?.let { if(it.display.isValid) it.show() }
+        output?.let { p ->
+            if(!p.display.isValid) mountedContent?.let { restore(it) }
+            else try { p.show(); fitSwitchVideo(p.display) }
+            catch(e:RuntimeException) { mountedContent?.let { restore(it) }; if(!host.isFinishing) error(e) }
+        }
         if((active || preview) && !dark) { ui.removeCallbacks(tick); ui.post(tick); schedule() }
     }
     fun stop() {
@@ -206,7 +246,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
     fun release() {
         diagnostics.close()
         dialog?.dismiss(); dialog=null
-        val p=output; output=null
+        val p=output; output=null; mountedContent=null
         p?.dismiss()
         ui.removeCallbacksAndMessages(null)
         if(launched) {
@@ -309,7 +349,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         label(game.ifEmpty { if(preview) "RetroStream" else "Biblioteca" },if(wide) 24 else 27,Color.WHITE,hero).apply {
             maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
         }
-        if(game.isNotEmpty() && platform!=null && wide) {
+        if(game.isNotEmpty() && platform!=null && wide && (switchSurface==null || host.intent.hasExtra("gameid"))) {
             val image=ImageView(host).apply { scaleType=ImageView.ScaleType.FIT_CENTER; rotation=5f; visibility=View.GONE }
             hero.addView(image,LinearLayout.LayoutParams(-1,dp(106)))
             val i=host.intent
@@ -327,6 +367,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         session=label("",15,Color.WHITE,hero).apply { typeface=Typeface.MONOSPACE }
         tv?.takeIf { it.isValid }?.let {
             label(it.name+"   ·   "+it.mode.physicalHeight+"p   "+it.mode.refreshRate.toInt()+" Hz",12,0xecffffff.toInt(),hero)
+            if(lastSurfaceSize.isNotEmpty()) label("Switch HDMI · $lastSurfaceSize",12,0xecffffff.toInt(),hero)
         }
         label("Panel",21,ink,info)
         val row=LinearLayout(host); info.addView(row,-1,-2)
@@ -358,8 +399,9 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
             val scale=b?.getIntExtra(BatteryManager.EXTRA_SCALE,0) ?: 0
             power.text=if (level>=0 && scale>0) "${level*100/scale}%" else "—"
             batteryBar.progress=if(level>=0 && scale>0) level*100/scale else 0
-            thermal.text=if (b?.hasExtra(BatteryManager.EXTRA_TEMPERATURE)==true)
-                "${b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0)/10f} °C" else "—"
+            val temp=b?.takeIf { it.hasExtra(BatteryManager.EXTRA_TEMPERATURE) }?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE,0)
+            thermal.text=if(temp!=null) "${temp/10f} °C" else "—"
+            thermal.setTextColor(when {temp!=null && temp>=430 -> 0xffffa45b.toInt(); else -> ink})
             val amps=requireNotNull(getSystemService(BatteryManager::class.java)).getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
             val plugged=(b?.getIntExtra(BatteryManager.EXTRA_PLUGGED,0) ?: 0)!=0
             current.text=(if(plugged) "Conectado" else "Sin cargador")+
@@ -435,4 +477,24 @@ private object ControllerPhotos {
             front
         }.getOrNull()
     }
+}
+
+/** Public bridge for the embedded engine, compiled separately as an AAR. */
+class SwitchDockBridge(private val host:Activity) {
+    private val panel=DockPanel(host)
+    fun active()=panel.active
+    fun mount(root:View,surface:SurfaceView,id:Int,title:String):Boolean {
+        if(panel.active) return panel.displayId==id
+        panel.switchVideo(surface)
+        (root.parent as? ViewGroup)?.removeView(root)
+        if(panel.mount(root,id,title)) return true
+        (root.parent as? ViewGroup)?.removeView(root)
+        host.setContentView(root)
+        host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        return false
+    }
+    fun resume()=panel.resume()
+    fun stop()=panel.stop()
+    fun release()=panel.release()
+    fun rotate()=panel.rotate()
 }

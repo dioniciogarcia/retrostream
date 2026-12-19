@@ -72,10 +72,12 @@ class PeanutsShelf : Activity() {
             if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return
             openPanel(host) { putExtra("retrostream_game",id) }
         }
-        @JvmStatic fun launch(host:Activity,id:String):Boolean {
+        @JvmStatic fun launch(host:Activity,id:String):Boolean = launch(host,id,-1)
+        @JvmStatic fun launch(host:Activity,id:String,display:Int):Boolean {
             if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return false
             val pkg=host.packageName
             val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,"dev.nxnative.android.FrontendLaunch").putExtra("title_id",id).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            if(display>=0) i.putExtra("rs_dock_display",display).putExtra("console","SWITCH")
             return runCatching { host.startActivity(i); host.overridePendingTransition(0,0) }.onFailure {
                 Toast.makeText(host,"No se pudo abrir el motor integrado.",Toast.LENGTH_LONG).show()
             }.isSuccess
