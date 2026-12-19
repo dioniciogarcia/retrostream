@@ -41,8 +41,17 @@ class PeanutsShelf : Activity() {
                 .onFailure { Toast.makeText(host,"Motor no disponible",Toast.LENGTH_LONG).show() }
         }
         @JvmStatic fun openEngine(host:Activity) {
-            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity")) }
+            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").putExtra("retrostream_library",true)) }
                 .onFailure { Toast.makeText(host,"Motor no disponible",Toast.LENGTH_LONG).show() }
+        }
+        @JvmStatic fun openSettings(host: Activity) {
+            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").putExtra("retrostream_settings",true)) }
+                .onFailure { Toast.makeText(host,"Ajustes de Switch no disponibles",Toast.LENGTH_LONG).show() }
+        }
+        @JvmStatic fun openGameSettings(host: Activity,id:String) {
+            if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return
+            runCatching { host.startActivity(Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").putExtra("retrostream_game",id)) }
+                .onFailure { Toast.makeText(host,"Ajustes del juego no disponibles",Toast.LENGTH_LONG).show() }
         }
         @JvmStatic fun launch(host:Activity,id:String):Boolean {
             if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return false
@@ -64,14 +73,15 @@ class PeanutsShelf : Activity() {
             setBackgroundColor(Color.rgb(9,11,14)); addView(col)
         })
         col.addView(TextView(this).apply {
-            text="Peanuts Native"; textSize=26f; setTextColor(Color.WHITE)
+            text="Nintendo Switch"; textSize=26f; setTextColor(Color.WHITE)
         })
         message=TextView(this).apply {
             setTextColor(Color.LTGRAY); textSize=16f; setPadding(0,18,0,18)
         }
         col.addView(message)
-        col.addView(button("Abrir motor integrado") { openEngine(this) })
-        col.addView(button("Importar desde Peanuts Native") { openMigration(this) })
+        col.addView(button("Preparar y gestionar juegos") { openEngine(this) })
+        col.addView(button("Ajustes de Switch") { openSettings(this) })
+        col.addView(button("Importar juegos y partidas") { openMigration(this) })
         col.addView(button("Elegir carpeta Frontend") {
             val i=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -115,11 +125,11 @@ class PeanutsShelf : Activity() {
                 val rows=result.getOrNull()
                 message.text=when {
                     rows==null -> "No se pudo leer la biblioteca del motor."
-                    rows.isEmpty() -> "No hay juegos preparados. Abre el motor o importa desde Peanuts Native."
+                    rows.isEmpty() -> "No hay juegos preparados. Prepara tus juegos o importa tus compilaciones."
                     else -> "Juegos disponibles · "+rows.size
                 }
                 rows?.forEach { (id,title) -> games.addView(button(title) {
-                    launch(this,id)
+                    openGameSettings(this,id)
                 }) }
             }
         }.start()

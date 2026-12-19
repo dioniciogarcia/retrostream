@@ -1,10 +1,10 @@
-name: Embedded Peanuts preview
+name: RetroStream private beta
 on:
   push:
     branches: [experimental/dock-mode]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   phone:
     runs-on: ubuntu-latest
@@ -21,6 +21,31 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+      - name: Configure beta signing
+        id: signing
+        env:
+          RS_BETA_SIGNING_KEY_B64: ${{ secrets.RS_BETA_SIGNING_KEY_B64 }}
+          TIRSO_SIGNING_KEY_B64: ${{ secrets.TIRSO_SIGNING_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.android
+          key="${RS_BETA_SIGNING_KEY_B64:-${TIRSO_SIGNING_KEY_B64:-}}"
+          if [ -z "$key" ]; then
+            echo '::warning::Persistent beta key missing: this run validates compilation only and will not publish an APK.'
+            keytool -genkeypair -keystore ~/.android/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -storepass android -keypass android -dname 'CN=RetroStream validation only'
+            echo 'persistent=false' >> "$GITHUB_OUTPUT"
+          else
+            printf '%s' "$key" | base64 --decode > ~/.android/debug.keystore
+            unset key
+            CERT=$(keytool -exportcert -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+            if [ -f config/beta-signing-cert.sha256 ]; then
+              test "$CERT" = "$(tr -d '\r\n' < config/beta-signing-cert.sha256)" || { echo 'Signing certificate mismatch: refusing incompatible update'; exit 1; }
+            fi
+            echo "Persistent beta signing key loaded (certificate $CERT)"
+            echo "persistent=true" >> "$GITHUB_OUTPUT"
+            echo "$CERT" > "$RUNNER_TEMP/beta-signing-cert.sha256"
+          fi
       - name: Install SDK / NDK
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
       - name: Checkout upstream source and exact release packer
@@ -36,16 +61,12 @@ jobs:
       - name: Compile Peanuts host, importer, Java and resources into AAR
         working-directory: ${{ runner.temp }}/peanuts/android/app
         run: |
-          gradle --no-daemon assembleRelease -PnxApp=peanuts -PnxVersion=0.2.2 -PnxRelease=false -PnxPackStage="$RUNNER_TEMP/pn-stage" -PnxKits=remote -PnxNextendo=false
+          gradle --no-daemon assembleRelease -PnxApp=peanuts -PnxLabel=RetroStream -PnxVersion=0.2.2 -PnxRelease=false -PnxPackStage="$RUNNER_TEMP/pn-stage" -PnxKits=remote -PnxNextendo=false
       - name: Install engine module in RetroStream build
         run: |
           mkdir -p app/libs
           cp "$RUNNER_TEMP/peanuts/android/app/build/outputs/aar/"*-release.aar app/libs/peanuts.aar
           unzip -l app/libs/peanuts.aar | grep -E '(nxhost|nxlaunch|nximport|nxpack|python.zip)'
-      - name: Generate preview key
-        run: |
-          mkdir -p ~/.android
-          keytool -genkeypair -keystore ~/.android/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -storepass android -keypass android -dname "CN=RetroStream Dock Preview"
       - name: Build combined APK
         env:
           TIRSO_TELEGRAM_API_HASH: ${{ secrets.TIRSO_TELEGRAM_API_HASH }}
@@ -55,15 +76,41 @@ jobs:
           else
             echo '::warning::TirsoDrive API hash missing or invalid; user can configure it on the device'
           fi
-          gradle --no-daemon :app:assemblePhoneDebug
+          gradle --no-daemon :app:assemblePhoneRelease -PtirsoBuild=$((1000 + GITHUB_RUN_NUMBER)) -PretroBetaVersion=1.1.0-beta.${GITHUB_RUN_NUMBER}
       - name: Verify combined package
         run: |
-          apk=app/build/outputs/apk/phone/debug/app-phone-debug.apk
+          apk=app/build/outputs/apk/phone/release/app-phone-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.dock9'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.beta'"
           python tools/peanuts/verify.py "$apk"
           sha256sum "$apk"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RetroStream-Dock-9
-          path: app/build/outputs/apk/phone/debug/*.apk
+      - name: Verify signing continuity and prepare private draft
+        if: steps.signing.outputs.persistent == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CERT=$(cat "$RUNNER_TEMP/beta-signing-cert.sha256")
+          APK=app/build/outputs/apk/phone/release/app-phone-release.apk
+          signer=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          test "$signer" = "$CERT"
+          previous=$(gh release list --limit 100 --json tagName,isDraft --jq '[.[] | select(.isDraft and (.tagName|startswith("beta-")))][0].tagName // ""')
+          if [ -n "$previous" ]; then
+            mkdir -p "$RUNNER_TEMP/previous-beta"
+            gh release download "$previous" --pattern SIGNING-CERT.sha256 --dir "$RUNNER_TEMP/previous-beta"
+            test "$CERT" = "$(tr -d '\r\n' < "$RUNNER_TEMP/previous-beta/SIGNING-CERT.sha256")" || { echo 'Previous beta signer differs. Refusing an incompatible update.'; exit 1; }
+          fi
+          mkdir -p dist "$RUNNER_TEMP/rs-source"
+          cp "$APK" dist/RetroStream-Beta.apk
+          cp "$RUNNER_TEMP/beta-signing-cert.sha256" dist/SIGNING-CERT.sha256
+          (cd dist && sha256sum RetroStream-Beta.apk > SHA256SUMS.txt)
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/rs-source"
+          mkdir -p "$RUNNER_TEMP/rs-source/embedded-engine"
+          tar --exclude=.git --exclude=.gradle --exclude='*/build' --exclude='*/.cxx' --exclude='*/__pycache__' -cf - -C "$RUNNER_TEMP/peanuts" . | tar -xf - -C "$RUNNER_TEMP/rs-source/embedded-engine"
+          tar -czf dist/RetroStream-Beta-source.tar.gz -C "$RUNNER_TEMP/rs-source" .
+          tag="beta-${GITHUB_RUN_NUMBER}"
+          printf 'Private draft beta. Build: %s. Package: com.tirso.retrostream.phone.beta.\n\nInstall over the previous beta; keep the same signing certificate. Direct APK only for intended testers. Corresponding source and licenses accompany this APK.\n' "$((1000+GITHUB_RUN_NUMBER))" > "$RUNNER_TEMP/beta-notes.md"
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --draft --prerelease --title "RetroStream 1.1.0 Beta $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/beta-notes.md"
+      - name: Remove local signing key
+        if: always()
+        run: rm -f ~/.android/debug.keystore

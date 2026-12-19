@@ -37,6 +37,7 @@ final class Updater {
 
     /** Asks GitHub which build is the newest. */
     static Info check() throws IOException {
+        if(BuildConfig.APPLICATION_ID.endsWith(".phone.beta"))throw new IOException("Private beta: install the next signed beta APK from your GitHub draft.");
         HttpURLConnection c = (HttpURLConnection) new URL(API).openConnection();
         c.setConnectTimeout(20000);
         c.setReadTimeout(20000);

@@ -234,7 +234,7 @@ public class MainActivity extends Activity {
         switch (c) {
             case N64: return "Mupen64Plus-Next"; case NDS: return "melonDS"; case GBA: case GB: case GBC: return "mGBA";
             case SNES: return "Snes9x"; case NES: return "FCEUmm"; case MD: return "Genesis Plus GX";
-            case SWITCH: return "Peanuts Native"; case PSP: return "PPSSPP"; case PS2: return "ARMSX2"; case GC: case WII: return "Dolphin"; default: return "MAME 2003-Plus";
+            case SWITCH: return "Switch Native"; case PSP: return "PPSSPP"; case PS2: return "ARMSX2"; case GC: case WII: return "Dolphin"; default: return "MAME 2003-Plus";
         }
     }
     private String heroSubtitle(Console c) {
@@ -366,7 +366,7 @@ public class MainActivity extends Activity {
         switch (page) {
             case "library": monoTitle = favorites ? T.t("FAVORITOS") : console == null ? T.t("BIBLIOTECA") : console.title.toUpperCase(java.util.Locale.ROOT);
                 monoRight = library.filtered(console, favorites || mode == 1, query).size() + T.t(" JUEGOS"); break;
-            case "switch_shelf": monoTitle="NINTENDO SWITCH"; monoRight="PEANUTS NATIVE"; break;
+            case "switch_shelf": monoTitle="NINTENDO SWITCH"; monoRight="SWITCH NATIVE"; break;
             case "settings": monoTitle = T.t("AJUSTES"); monoRight = ""; break;
             case "backups": monoTitle = T.t("COPIAS"); monoRight = ""; break;
             case "history": monoTitle = T.t("HISTORIAL"); monoRight = ""; break;
@@ -948,7 +948,7 @@ public class MainActivity extends Activity {
         infoPanel.addView(art, new LinearLayout.LayoutParams(-1, px(gba ? 250 : 340)));
         TextView title = tv(game.title, 38, gba ? ink : text, fHead); title.setMaxLines(2); title.setEllipsize(android.text.TextUtils.TruncateAt.END); title.setPadding(0, px(22), 0, 0); infoPanel.addView(title);
         String size = game.fileSize > 0 ? android.text.format.Formatter.formatFileSize(this, game.fileSize) : "—";
-        TextView meta = tv(game.console.title + " · " + (game.console==Console.SWITCH ? (game.fileName.isEmpty()?"Peanuts Native":"v"+game.fileName) : size), 24, gba ? 0xFF5A5A70 : muted, fBody); meta.setPadding(0, px(8), 0, px(10)); infoPanel.addView(meta);
+        TextView meta = tv(game.console.title + " · " + (game.console==Console.SWITCH ? (game.fileName.isEmpty()?"Switch Native":"v"+game.fileName) : size), 24, gba ? 0xFF5A5A70 : muted, fBody); meta.setPadding(0, px(8), 0, px(10)); infoPanel.addView(meta);
         TextView desc = tv(game.description.isEmpty() ? T.t("Sin descripción disponible") : game.description, 24, gba ? 0xFF3A3A50 : muted, fBody); desc.setMaxLines(4); desc.setEllipsize(android.text.TextUtils.TruncateAt.END); infoPanel.addView(desc, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout chips = horizontal(); chips.setPadding(0, px(10), 0, px(14));
         if(game.fileSize>0 || game.console!=Console.SWITCH) chips.addView(pill(T.t("Tamaño ") + size, 22, gba ? ink : text, gba ? ov(0x14FFFFFF) : ov(0x14FFFFFF)));
@@ -1291,11 +1291,12 @@ public class MainActivity extends Activity {
     private void switchShelf() {
         final int generation=++shelfGeneration;
         sPage("Nintendo Switch");
-        LinearLayout group=sGroup("Peanuts Native 0.2.2");
-        sItem(group,"Abrir motor integrado","Preparar juegos, drivers y partidas","switch_engine",0xFFE60035,null,()->PeanutsShelf.openEngine(this));
-        sItem(group,"Importar desde Peanuts Native","Transferir packs y partidas","switch_migrate",0xFFE60035,null,()->PeanutsShelf.openMigration(this));
+        LinearLayout group=sGroup("Nintendo Switch");
+        sItem(group,"Preparar y gestionar juegos","Preparar juegos, drivers y partidas","switch_engine",0xFFE60035,null,()->PeanutsShelf.openEngine(this));
+        sItem(group,"Ajustes de Switch","Drivers, gráficos, mandos y almacenamiento","switch_settings",0xFFE60035,null,()->PeanutsShelf.openSettings(this));
+        sItem(group,"Importar juegos y partidas","Transferir packs y partidas","switch_migrate",0xFFE60035,null,()->PeanutsShelf.openMigration(this));
         String folder=getSharedPreferences("dock",MODE_PRIVATE).getString("peanutsTree",null);
-        sItem(group,"Carpeta Frontend",folder==null?"En Peanuts Native, usa Settings › Library › Add folder › Frontend. Elige aquí la misma carpeta desde el teléfono.":"Cambiar carpeta desde el teléfono","switch_folder",0xFFE60035,null,this::pickPeanutsFolder);
+        sItem(group,"Carpeta Frontend",folder==null?"En Switch, usa Settings › Library › Add folder › Frontend. Elige aquí la misma carpeta desde el teléfono.":"Cambiar carpeta desde el teléfono","switch_folder",0xFFE60035,null,this::pickPeanutsFolder);
         sItem(group,"Actualizar juegos","Leer la biblioteca integrada","switch_scan",0xFF4BB6F0,null,this::render);
         TextView status=label("Leyendo juegos…",15,muted,false);
         status.setPadding(px(16),px(28),px(16),px(18));
@@ -1307,13 +1308,13 @@ public class MainActivity extends Activity {
                 if(folder!=null) try { PeanutsShelf.readFolder(getContentResolver(),android.net.Uri.parse(folder)).forEach(entries::putIfAbsent); } catch(Exception ignored) {}
                 runOnUiThread(()->{
                     if(generation!=shelfGeneration || !page.equals("switch_shelf") || isDestroyed() || isFinishing()) return;
-                    status.setText(entries.isEmpty()?"No hay juegos preparados en el motor.":entries.size()+" juegos · Abren en Peanuts Native");
+                    status.setText(entries.isEmpty()?"No hay juegos preparados en el motor.":entries.size()+" juegos disponibles");
                     for(java.util.Map.Entry<String,String> e:entries.entrySet()){
                         String id=e.getKey();
                         String tag="switch_"+id;
                         sItem(rows,e.getValue(),null,tag,0xFFE60035,null,()->{
                             lastFocus=tag;
-                            PeanutsShelf.launch(this,id);
+                            PeanutsShelf.openGameSettings(this,id);
                         });
                     }
                     View target=rows.findViewWithTag(lastFocus);
@@ -1330,7 +1331,7 @@ public class MainActivity extends Activity {
         if (dockedTV()) {
             LinearLayout dockGroup=sGroup("RetroStream Dock");
             sItem(dockGroup,"Dock Mode","HDMI · Panel","s_dock",0xFF7A4DFF,null,()->dockPanel.settings());
-            sItem(dockGroup,"Nintendo Switch","Peanuts Native","s_peanuts",0xFFE60035,null,()->route("switch_shelf"));
+            sItem(dockGroup,"Nintendo Switch","Switch Native","s_peanuts",0xFFE60035,null,()->route("switch_shelf"));
         }
         LinearLayout a = sGroup(T.t("Apariencia"));
         sItem(a, T.t("Tema"), T.t(themeName()), "visual_theme", 0xFF7A4DFF, null, () -> {
@@ -2070,6 +2071,7 @@ public class MainActivity extends Activity {
         },"crash-report").start();
     }
     private void checkUpdates(){
+        if(getPackageName().endsWith(".phone.beta")){new AlertDialog.Builder(this).setTitle("RetroStream Beta").setMessage(T.english()?"Private beta: install the next signed APK over this app. Your data is preserved.":"Beta privada: instala el siguiente APK firmado sobre esta app. Se conservan tus datos.").setPositiveButton("OK",null).show();return;}
         if (getPackageName().endsWith(".dock6")) { Toast.makeText(this,"RetroStream Dock 6",Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this,T.t("Buscando actualizaciones…"),Toast.LENGTH_SHORT).show();
         new Thread(()->{

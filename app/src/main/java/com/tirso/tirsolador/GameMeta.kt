@@ -130,7 +130,7 @@ internal object GameMeta {
         load(ctx)
         val m = cache.optJSONObject(g.id) ?: JSONObject()
         if (g.console == Console.SWITCH) return JSONObject().put("title", g.title).put("console", "switch").put("description", g.description)
-            .put("version", g.fileName).put("titleId", SwitchLibrary.titleId(g)).put("engine", "Peanuts Native").put("credits", "Game artwork: installed game · Description: Wikipedia")
+            .put("version", g.fileName).put("titleId", SwitchLibrary.titleId(g)).put("engine", "Switch · Native").put("credits", "Game artwork: installed game · Description: Wikipedia")
         return JSONObject().put("title", g.title).put("console", g.console.name.lowercase()).put("description", g.description)
             .put("genre", m.optString("g")).put("year", m.optInt("y")).put("month", m.optInt("m")).put("region", m.optString("r"))
             .put("developer", m.optString("dev")).put("publisher", m.optString("pub")).put("credits", CREDITS)

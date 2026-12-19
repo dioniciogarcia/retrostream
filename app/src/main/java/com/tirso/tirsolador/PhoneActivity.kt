@@ -853,7 +853,7 @@ class PhoneActivity : Activity() {
         box.addView(row)
     }
     private fun meta(g: Game): String {
-        if (g.console == Console.SWITCH) return listOf(g.console.title, "Peanuts Native", g.fileName.takeIf { it.isNotBlank() }?.let { "v$it" }).filterNotNull().joinToString(" · ")
+        if (g.console == Console.SWITCH) return listOf(g.console.title, "Switch Native", g.fileName.takeIf { it.isNotBlank() }?.let { "v$it" }).filterNotNull().joinToString(" · ")
         val src = when { g.id.startsWith("local:") -> T.t("en tu teléfono"); g.id in PhoneGames.kept(this).map { it[0] as String } -> T.t("guardado en el teléfono"); else -> "Telegram" }
         val size = if (g.fileSize > 0) " · " + android.text.format.Formatter.formatShortFileSize(this, g.fileSize) else ""
         return g.console.title + " · " + src + size
@@ -1286,6 +1286,7 @@ class PhoneActivity : Activity() {
     }
     // ------------------------------------------------------------------ updates, shown over the phone's own screens
     private fun checkUpdates() {
+        if (packageName.endsWith(".phone.beta")) { AlertDialog.Builder(this).setTitle("RetroStream Beta").setMessage(if (T.english()) "Private beta: install the next signed APK over this app. Your data is preserved." else "Beta privada: instala el siguiente APK firmado sobre esta app. Se conservan tus datos.").setPositiveButton("OK", null).show(); return }
         if (packageName.endsWith(".dock6")) {
             toast("RetroStream Dock · Las actualizaciones de prueba se instalan por separado.")
             return
@@ -1699,7 +1700,7 @@ class PhoneActivity : Activity() {
         if(BuildConfig.PHONE) {
             val output=group(col,"RetroStream Dock")
             row(output,"Dock Mode","HDMI  ·  Panel  ·  Pantalla negra","s_dock",0xffe60035.toInt()) { dock.settings() }
-            row(output,"Nintendo Switch","Peanuts Native · " + (if (T.english()) "Manage games" else "Gestionar juegos"),"s_switch",0xffe60012.toInt()) { startActivity(Intent(this, PeanutsShelf::class.java)) }
+            row(output,"Nintendo Switch", "Switch Native · " + (if (T.english()) "Manage games" else "Gestionar juegos"),"s_switch",0xffe60012.toInt()) { startActivity(Intent(this, PeanutsShelf::class.java)) }
         }
         val a = group(col, T.t("Apariencia"))
         row(a, T.t("Tema"), T.t(themeName()), "s_theme", 0xFF7A4DFF.toInt()) {
@@ -1741,7 +1742,7 @@ class PhoneActivity : Activity() {
         row(st, T.t("Espacio usado"), T.t("Descargas, portadas, partidas · liberar espacio"), "s_space", 0xFF22C55E.toInt()) { GameMenu.storage(this, drive, menuHost) }
 
         val ap = group(col, T.t("Aplicación"))
-        row(ap, T.t("Actualizaciones"), T.t("Buscar e instalar la última versión"), "s_update", 0xFF7A4DFF.toInt()) { checkUpdates() }
+        row(ap, T.t("Actualizaciones"), if(packageName.endsWith(".phone.beta")) "Beta · GitHub" else T.t("Buscar e instalar la última versión"), "s_update", 0xFF7A4DFF.toInt()) { checkUpdates() }
         row(ap, T.t("Informe de problemas"), T.t("Qué registró Android si un juego falla"), "s_report", 0xFFFF9A2E.toInt()) { openEmbedded("settings", "report") }
         row(ap, T.t("Licencias y créditos"), T.t("Motores, fuentes y bases de datos"), "s_lic", 0xFF4DB36B.toInt()) { openEmbedded("settings", "licenses") }
         row(ap, "RetroStream", BuildConfig.VERSION_NAME + " · build " + BuildConfig.VERSION_CODE, "s_about", 0xFF2AA8FF.toInt()) { }

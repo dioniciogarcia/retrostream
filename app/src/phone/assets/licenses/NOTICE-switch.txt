@@ -1,0 +1,5 @@
+RetroStream Beta contains modified Peanuts Native v0.2.2 (igawa6 and contributors), based on Banana Native (moceure), nxnative (seedds), and other upstream components. Upstream commit 7ee9f0c957e9dc88ecb4c696062a41b819a0dc36.
+Source: https://github.com/igawa6/peanuts-native
+RetroStream integration: https://github.com/dioniciogarcia/retrostream/tree/experimental/dock-mode
+Modifications: Android library integration, Switch library and navigation, RetroStream styling, migration and private beta workflow, December 2026.
+The combined work is available under GPL-3.0-or-later. See the upstream LICENSE, NOTICE and corresponding source accompanying each beta release. Third-party components retain their original license terms. No warranty. You may redistribute or modify this work under the GNU GPL.

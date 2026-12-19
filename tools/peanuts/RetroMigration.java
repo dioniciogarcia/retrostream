@@ -30,7 +30,7 @@ public final class RetroMigration {
     private RetroMigration(){}
     public static void open(Activity a){
         if(working){Toast.makeText(a,"Import already running.",Toast.LENGTH_SHORT).show();return;}
-        new AlertDialog.Builder(a).setTitle("Import from Peanuts Native")
+        new AlertDialog.Builder(a).setTitle("Import Switch games and saves")
           .setMessage("Keep your original app installed. In it, export the compiled packs (game > Storage > Export pack) and save backup ZIPs into a shared folder. Add your original game files or exported .nup directory first. We match packs by title and build, copy compatible data, and never replace existing packs or saves. Import keys/firmware separately if needed.")
           .setNeutralButton("1. Add games",(d,w)->pick(a,GAMES))
           .setPositiveButton("2. Import exports",(d,w)->pick(a,EXPORTS))
@@ -51,7 +51,7 @@ public final class RetroMigration {
             List<String> dirs=new ArrayList<>(PeanutsPrefs.gameDirs(a));
             if(!dirs.contains(path)){dirs.add(path);PeanutsPrefs.gameDirs(a,dirs);}
             Library.rescan(a);
-            message(a,"Game folder added","Wait for the library to finish scanning. Then reopen Import from Peanuts Native and choose your export folder.");
+            message(a,"Game folder added","Wait for the library to finish scanning. Then reopen Import Switch games and saves and choose your export folder.");
         }else if(!working){
             waitScan(a,dir,0);
         }
