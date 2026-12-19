@@ -84,6 +84,8 @@ class PhoneActivity : Activity() {
     private var downloadedOnly = false
     private var collectionName = ""     // source "col": the library shows this collection
     private var lastFocus = ""
+    private var switchLaunchPending = false
+    private var switchSleeping = false
     private val driveListener = TirsoDrive.Listener { catalog -> onDrive(catalog) }
 
     private fun dp(v: Float) = (v * dock.metrics.density).toInt()
@@ -122,9 +124,25 @@ class PhoneActivity : Activity() {
     }
 
     override fun onStart() { super.onStart(); dock.resume(); drive.appVisible(true) }
-    override fun onStop() { dock.stop(); drive.appVisible(false); super.onStop() }
+    override fun onStop() {
+        dock.stop(); drive.appVisible(false)
+        // Only release the stopped Switch launcher, not an active HDMI/preview surface.
+        if (switchLaunchPending && !dock.active && !dock.preview) {
+            switchSleeping = true
+            artwork.suspendForGame()
+            panel = null
+            root.removeAllViews()
+        }
+        super.onStop()
+    }
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::artwork.isInitialized && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) artwork.trimDecoded()
+    }
     override fun onResume() {
         super.onResume()
+        if (switchSleeping) { switchSleeping = false; artwork.resumeAfterGame() }
+        switchLaunchPending = false
         drive.attach(driveListener); drive.inMenu()
         val lockLand = PhoneGames.lockLandscape(this)
         val want = if (lockLand) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
@@ -150,6 +168,7 @@ class PhoneActivity : Activity() {
         if(i.hasExtra("play_game")) playFromShortcut() }
 
     private fun onDrive(catalog: Boolean) {
+        if (switchSleeping) return  // the full library is reloaded on resume
         if (catalog) { library = Library(this); scrape() }
         if (!drive.skipped() && (drive.stage == TirsoDrive.Stage.QR || drive.stage == TirsoDrive.Stage.PHONE ||
                 drive.stage == TirsoDrive.Stage.CODE || drive.stage == TirsoDrive.Stage.PASSWORD) && page != "welcome") page = "welcome"
@@ -254,6 +273,7 @@ class PhoneActivity : Activity() {
 
     // ------------------------------------------------------------------ pages
     private fun render() {
+        if (switchSleeping) return
         p = pal()
         root.removeAllViews(); root.setBackgroundColor(p.bg)
         window.statusBarColor = p.bg
@@ -881,6 +901,13 @@ class PhoneActivity : Activity() {
         plays.addView(button("▶  " + T.t("Jugar aquí"), "d_play", true) { play(g) }, LinearLayout.LayoutParams(0, dp(52), 1f))
         if (g.telegramAccount != 0L) plays.addView(button(T.t("Jugar en TV o PC"), "d_cast") { castSheet(g) }, LinearLayout.LayoutParams(0, dp(52), 1f).apply { marginStart = dp(8) })
         col.addView(plays)
+        if (g.console == Console.SWITCH) {
+            val id = SwitchLibrary.titleId(g)
+            val title = if(T.english()) "Performance profile" else "Perfil de rendimiento"
+            col.addView(button(title + " · " + PeanutsShelf.performanceLabel(this,id), "d_perf") {
+                PeanutsShelf.openPerformance(this,id,g.title,Runnable { lastFocus="d_perf"; render() })
+            }, LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(8) })
+        }
         val row = horizontal(); row.setPadding(0, dp(8), 0, 0)
         row.addView(button(T.t("Capturas"), "d_shots") { showShots(g) }, LinearLayout.LayoutParams(0, -2, 1f))
         row.addView(button(T.t("Más"), "d_more") { gameMore(g) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
@@ -901,7 +928,7 @@ class PhoneActivity : Activity() {
     private fun play(g: Game) {
         if (g.console == Console.SWITCH) {
             selected = g; freshStart = false
-            if (PeanutsShelf.launch(this, SwitchLibrary.titleId(g))) library.addRecent(g)
+            if (PeanutsShelf.launch(this, SwitchLibrary.titleId(g))) { switchLaunchPending = true; library.addRecent(g) }
             return
         }
         if (TemporaryRoms.busy()) { root.postDelayed({ play(g) }, 150); return }

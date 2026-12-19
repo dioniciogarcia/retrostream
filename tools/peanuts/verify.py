@@ -13,6 +13,8 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     if len(sys.argv) > 2:
         assert b"peanuts-native-0.2.2.1\x00" in dex, "Stable embedded engine version missing"
         assert b"flushShaderCacheBeforeExit" in dex, "Cache-safe exit hook missing"
+        assert b"Ldev/nxnative/android/RetroPerformance;" in dex, "Performance profiles missing"
+        assert b"rs_switch_profiles" in dex and b"suspendForGame" in dex, "Performance or background memory hooks missing"
         for line in pathlib.Path(sys.argv[2]).read_text().splitlines():
             title, expected = line.split("\t")
             name = f"assets/profiles/{title}.seed"

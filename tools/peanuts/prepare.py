@@ -344,3 +344,34 @@ inject("dev/nxnative/android/InGamePanel.java", '            Native.note("stoppe
        '''            if (a instanceof GameActivity) ((GameActivity) a).flushShaderCacheBeforeExit();
             Native.note("stopped by the user");''')
 print("Cache-safe Return to library prepared")
+
+# Optional per-title performance profiles. Capture/builds always use the original
+# engine settings; we never rewrite existing preferences, caches or game data.
+for filename in ("RetroPerformance.java", "RetroPerformancePolicy.java"):
+    (app/"src/main/java/dev/nxnative/android"/filename).write_text((here/filename).read_text())
+inject("dev/nxnative/android/GameActivity.java",
+       '        ResScale.env(this, id, env);',
+       '        if (dev.peanuts.build.ShaderCapture.active(this)) ResScale.env(this, id, env); else RetroPerformance.scaleEnv(this, id, env);')
+inject("dev/nxnative/android/GameSettings.java",
+       '        if (perf) Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());',
+       '''        if (perf) {
+            Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());
+            LinearLayout optimization = Ui.add(content, Ui.listCard(a), 12);
+            optimization.addView(new Ui.Setting(a, "⚡", "Performance profile", v -> RetroPerformance.picker(a, id, g.name, again))
+                    .value(RetroPerformance.label(a,id)).note("Optional render scale limit; next startup only. Driver and FPS settings stay yours.").chevron(a).view);
+            optimization.addView(new Ui.Setting(a, "💾", "Shader cache", v -> RetroPerformance.showCache(a,id,g.name))
+                    .note("View saved pipeline cache size and prewarm data.").chevron(a).view);
+        }''')
+# Read-only inspection also works from the game process. Editing profiles is
+# deliberately done from the library process to avoid cross-process preference
+# races; the game's next process sees the committed value.
+inject("dev/nxnative/android/InGamePanel.java",
+       '        rows.add(new GameMenu.Item("log", "Share log", false, () -> menu.close(() -> shareLog(a, id, name))));',
+       '''        rows.add(new GameMenu.Item("log", "Shader cache", true, () -> menu.close(() -> RetroPerformance.showCache(a,id,name))));
+        rows.add(new GameMenu.Item("log", "Share log", false, () -> menu.close(() -> shareLog(a, id, name))));''')
+print("RetroStream performance profiles and read-only cache inspection prepared")
+
+inject("dev/nxnative/android/GameActivity.java",
+       '            Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host\'s [vk] driver line says which ran)");',
+       '''            Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
+            if (!dev.peanuts.build.ShaderCapture.active(this)) Native.note("RetroStream performance profile: " + RetroPerformance.label(this,id) + " (optional render scale ceiling; user env overrides take precedence)");''')

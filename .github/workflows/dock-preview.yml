@@ -21,6 +21,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+      - name: Test per-title performance policies
+        run: |
+          mkdir -p "$RUNNER_TEMP/rs-policy-test"
+          javac -d "$RUNNER_TEMP/rs-policy-test" tools/peanuts/RetroPerformancePolicy.java tools/peanuts/RetroPerformancePolicyTest.java
+          java -cp "$RUNNER_TEMP/rs-policy-test" dev.nxnative.android.RetroPerformancePolicyTest
       - name: Configure beta signing
         id: signing
         env:

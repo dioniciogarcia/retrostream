@@ -54,6 +54,20 @@ class PeanutsShelf : Activity() {
         @JvmStatic fun openSettings(host: Activity) {
             openPanel(host) { putExtra("retrostream_settings",true) }
         }
+        // Reflection keeps the TV/non-embedded variants buildable without the engine AAR.
+        @JvmStatic fun performanceLabel(host: Activity, id: String): String = runCatching {
+            Class.forName("dev.nxnative.android.RetroPerformance")
+                .getMethod("label", android.content.Context::class.java, String::class.java)
+                .invoke(null,host,id) as String
+        }.getOrDefault(if(T.english()) "Current" else "Actual")
+        @JvmStatic fun openPerformance(host: Activity,id: String,name: String,changed: Runnable? = null) {
+            if (!Regex("[0-9A-Fa-f]{16}").matches(id)) return
+            runCatching {
+                Class.forName("dev.nxnative.android.RetroPerformance")
+                    .getMethod("picker", Activity::class.java,String::class.java,String::class.java,Runnable::class.java)
+                    .invoke(null,host,id,name,changed)
+            }.onFailure { Toast.makeText(host,if(T.english()) "Performance profiles unavailable" else "Perfiles de rendimiento no disponibles",Toast.LENGTH_SHORT).show() }
+        }
         @JvmStatic fun openGameSettings(host: Activity,id:String) {
             if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return
             openPanel(host) { putExtra("retrostream_game",id) }

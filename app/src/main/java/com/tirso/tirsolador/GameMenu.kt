@@ -63,7 +63,13 @@ internal object GameMenu {
         if (g.console != Console.SWITCH) {
             add(T.t("Buscar información del juego")) { search(a, g, false, host) }
             add(T.t("Editar información")) { editInfo(a, g, host) }
-        } else add(T.t("Ajustes de este juego")) { PeanutsShelf.openGameSettings(a, SwitchLibrary.titleId(g)) }
+        } else {
+            add(T.t("Ajustes de este juego")) { PeanutsShelf.openGameSettings(a, SwitchLibrary.titleId(g)) }
+            add(if(T.english()) "Performance profile · " + PeanutsShelf.performanceLabel(a, SwitchLibrary.titleId(g))
+                else "Perfil de rendimiento · " + PeanutsShelf.performanceLabel(a, SwitchLibrary.titleId(g))) {
+                PeanutsShelf.openPerformance(a, SwitchLibrary.titleId(g), g.title, Runnable { host.refresh() })
+            }
+        }
         add((if (lib.favorite(g)) T.t("Quitar de favoritos") else T.t("Añadir a favoritos"))) { lib.toggleFavorite(g); host.refresh() }
         add(T.t("Añadir a una colección")) { collectionPicker(a, lib, g, host) }
         add(if (lib.later(g)) T.t("Quitar de «Jugar después»") else T.t("Jugar después")) { val on = !lib.later(g); lib.later(g, on); toast(a, if (on) T.t("Guardado en «Jugar después»") else T.t("Quitado de «Jugar después»")); host.refresh() }

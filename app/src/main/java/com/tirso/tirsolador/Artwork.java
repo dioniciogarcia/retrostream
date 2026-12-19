@@ -22,9 +22,29 @@ final class Artwork {
     private final ExecutorService pool = Executors.newFixedThreadPool(6);
     private final ExecutorService disk = Executors.newFixedThreadPool(2);
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(Math.max(24, (int) (Runtime.getRuntime().maxMemory() / (1024 * 1024) / 6)) * 1024 * 1024) {
+    private final LruCache<String, Bitmap> memory = new LruCache<String, Bitmap>(Math.min(64, Math.max(16, (int) (Runtime.getRuntime().maxMemory() / (1024 * 1024) / 12))) * 1024 * 1024) {
         @Override protected int sizeOf(String key, Bitmap bitmap) { return bitmap.getByteCount(); }
     };
+    // In-flight background artwork is disposable; on-disk artwork never is.
+    private volatile int epoch;
+    private volatile boolean suspended, closed;
+    private boolean accepting(int request) { return !closed && !suspended && request == epoch; }
+    private void submit(ExecutorService executor, int request, Runnable work) {
+        if (!accepting(request)) return;
+        try { executor.execute(() -> { if (accepting(request)) work.run(); }); }
+        catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+    private static void clearQueue(ExecutorService executor) {
+        if (executor instanceof java.util.concurrent.ThreadPoolExecutor)
+            ((java.util.concurrent.ThreadPoolExecutor) executor).getQueue().clear();
+    }
+    synchronized void trimDecoded() { memory.evictAll(); }
+    synchronized void suspendForGame() {
+        suspended = true; epoch++;
+        clearQueue(pool); clearQueue(disk);
+        memory.evictAll();
+    }
+    synchronized void resumeAfterGame() { if (!closed) { epoch++; suspended = false; } }
     private final File directory;
     Artwork(Context context) { appContext = context.getApplicationContext(); directory = new File(context.getFilesDir(), "artwork"); directory.mkdirs();
         // Pictures used to live in the cache folder, which Android may empty at any time: move them to permanent storage.
@@ -72,18 +92,20 @@ final class Artwork {
     void load(Game game, ImageView view, String kind) { loadFirst(game, view, kind); }
     /** Tries the picture kinds in order (e.g. logo, then title screen, then box art) and shows the first one libretro has. */
     void loadFirst(Game game, ImageView view, String... kinds) {
+        final int request = epoch;
+        if (!accepting(request)) return;
         final String tag = game.id + "|" + game.coverName + "|" + String.join(",", kinds); view.setTag(tag);
         final int maxDim = kinds.length > 1 ? 360 : 700;
         Bitmap cached = memory.get(tag); if (cached != null) { view.setImageBitmap(cached); reveal(view); return; }
         if (game.console == Console.SWITCH) {
-            disk.execute(() -> { try {
+            submit(disk, request, () -> { try {
                 byte[] bytes = fetch(game, kinds);
-                if (bytes != null) show(tag, view, bytes, maxDim);
+                if (bytes != null) show(tag, view, bytes, maxDim, request);
             } catch (Exception ignored) {} });
             return;
         }
         // 1) pictures already saved on the device appear straight away, never waiting behind downloads
-        disk.execute(() -> {
+        submit(disk, request, () -> {
             try {
                 byte[] bytes = null; boolean allKnown = true;
                 search:
@@ -96,11 +118,11 @@ final class Artwork {
                         if (!new File(directory, hash + ".miss").exists()) allKnown = false;
                     }
                 }
-                if (bytes != null) { show(tag, view, bytes, maxDim); return; }
+                if (bytes != null) { show(tag, view, bytes, maxDim, request); return; }
                 if (allKnown) return; // everything was already tried and libretro has nothing
             } catch (Exception ignored) { }
             // 2) otherwise download, but only for tiles that are actually on screen
-            ui.post(() -> whenVisible(view, tag, () -> pool.execute(() -> download(game, view, tag, maxDim, kinds))));
+            ui.post(() -> { if (accepting(request)) whenVisible(view, tag, () -> submit(pool, request, () -> download(game, view, tag, maxDim, request, kinds))); });
         });
     }
     private static boolean skipKind(Game game, String kind) {
@@ -120,11 +142,11 @@ final class Artwork {
         view.getViewTreeObserver().addOnScrollChangedListener(holder[0]);
     }
     private static void remove(View view, android.view.ViewTreeObserver.OnScrollChangedListener l) { try { view.getViewTreeObserver().removeOnScrollChangedListener(l); } catch (Exception ignored) { } }
-    private void download(Game game, ImageView view, String tag, int maxDim, String... kinds) {
+    private void download(Game game, ImageView view, String tag, int maxDim, int request, String... kinds) {
         try {
-            if (!tag.equals(view.getTag())) return;
+            if (!accepting(request) || !tag.equals(view.getTag())) return;
             byte[] bytes = fetch(game, kinds);
-            if (bytes != null) show(tag, view, bytes, maxDim);
+            if (bytes != null) show(tag, view, bytes, maxDim, request);
         } catch (Exception ignored) { /* Placeholder remains usable offline. */ }
     }
     /** First picture libretro has for the game among the kinds (saved on the device); null when there is none. */
@@ -181,7 +203,8 @@ final class Artwork {
             ui.post(finished);
         }, "art-prefetch").start();
     }
-    private void show(String tag, ImageView view, byte[] bytes, int maxDim) {
+    private void show(String tag, ImageView view, byte[] bytes, int maxDim, int request) {
+        if (!accepting(request)) return;
         BitmapFactory.Options opts = new BitmapFactory.Options(); opts.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
         if (opts.outWidth <= 0 || opts.outHeight <= 0) return;
@@ -189,8 +212,11 @@ final class Artwork {
         opts.inJustDecodeBounds = false; opts.inSampleSize = sample;
         Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
         if (bitmap == null) return;
-        memory.put(tag, bitmap);
-        ui.post(() -> { if (tag.equals(view.getTag())) { view.setImageBitmap(bitmap); reveal(view); } });
+        synchronized (this) {
+            if (!accepting(request)) return;
+            memory.put(tag, bitmap);
+        }
+        ui.post(() -> { if (accepting(request) && tag.equals(view.getTag())) { view.setImageBitmap(bitmap); reveal(view); } });
     }
     /** Screenshot / title screen of a game from libretro (null when there is none). */
     Bitmap snapshot(Game game, String kind) {
@@ -229,5 +255,5 @@ final class Artwork {
             for (int i = 0; i < frame.getChildCount(); i++) if (frame.getChildAt(i) != view) frame.getChildAt(i).setVisibility(android.view.View.INVISIBLE);
         }
     }
-    void close() { pool.shutdownNow(); disk.shutdownNow(); ui.removeCallbacksAndMessages(null); memory.evictAll(); }
+    synchronized void close() { closed=true; suspended=true; epoch++; pool.shutdownNow(); disk.shutdownNow(); ui.removeCallbacksAndMessages(null); memory.evictAll(); }
 }

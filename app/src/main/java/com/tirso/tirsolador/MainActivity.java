@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
     private Game selected;
     private boolean favorites;
     private String lastFocus = "";
+    private boolean switchLaunchPending, switchSleeping;
     private int mode;
     private LinearLayout infoPanel;
 
@@ -121,6 +122,7 @@ public class MainActivity extends Activity {
         render();
         scrape();
         driveListener=catalog->{
+            if(switchSleeping)return;
             if(catalog){rememberLibrary();library=new Library(this);scrape();}
             if(!drive.skipped()&&(drive.stage==TirsoDrive.Stage.QR||drive.stage==TirsoDrive.Stage.PHONE||drive.stage==TirsoDrive.Stage.PASSWORD||drive.stage==TirsoDrive.Stage.CODE))page="welcome";
             if(page.equals("welcome")||catalog)render();
@@ -335,6 +337,7 @@ public class MainActivity extends Activity {
         });
     }
     private void rememberLibrary() {
+        if(switchSleeping)return;
         if(page.equals("library")) {
             libraryScroll=activeScroll==null?0:activeScroll.getScrollY();
             if(lastFocus.startsWith("game_"))libraryFocus=lastFocus;
@@ -344,6 +347,7 @@ public class MainActivity extends Activity {
     private void route(String target) { if (embedded != null && target.equals("home")) { finish(); return; } cancelPending();rememberLibrary();if (!target.equals("library")) collection = null;page = target; lastFocus = ""; heroEntry = true; render(); }
     private void backToLibrary() {cancelPending();page="library";lastFocus=libraryFocus;heroEntry=true;render();}
     private void render() {
+        if(switchSleeping)return;
         if (BuildConfig.PHONE && !dockedTV()) { int want = PhoneGames.lockLandscape(this) ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER; if (getRequestedOrientation() != want) setRequestedOrientation(want); }
         android.util.DisplayMetrics dm = screenMetrics();
         // TV: the 1920x1080 design scaled to the screen. Phone: fit both sides (wide phones are taller than 16:9 allows),
@@ -1048,7 +1052,7 @@ public class MainActivity extends Activity {
         if (infoPanel != null) { View play = infoPanel.findViewWithTag("panel_play"); if (play != null) play.requestFocusFromTouch(); }
     }
     private void startPlay(Game game) {
-        if (game.console == Console.SWITCH) { selected=game; freshStart=false; if(PeanutsShelf.launch(this,SwitchLibrary.titleId(game))) library.addRecent(game); return; }
+        if (game.console == Console.SWITCH) { selected=game; freshStart=false; if(PeanutsShelf.launch(this,SwitchLibrary.titleId(game))) {switchLaunchPending=true;library.addRecent(game);} return; }
         if (!BuildConfig.PHONE) Remote.loading(game);
         selected = game; drive.inspectFile(game); playSelected();
     }
@@ -2236,10 +2240,33 @@ public class MainActivity extends Activity {
     @Override protected void onPause(){Sync.unwatch(syncRedraw);cancelPending();super.onPause();}
     @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(dockPanel!=null)dockPanel.rotate();if(root!=null)render();}
     @Override protected void onStart(){super.onStart();if(dockPanel!=null)dockPanel.resume();if(drive!=null)drive.appVisible(true);}
-    @Override protected void onStop(){if(dockPanel!=null)dockPanel.stop();if(drive!=null)drive.appVisible(false);super.onStop();}
+    @Override protected void onStop(){
+        if(dockPanel!=null)dockPanel.stop();
+        if(drive!=null)drive.appVisible(false);
+        if(switchLaunchPending && root!=null) {
+            rememberLibrary();
+            switchSleeping=true;
+            artwork.suspendForGame();
+            // Keep the HDMI presentation/content attached, but stop background
+            // artwork work. A hidden local library can release its views too.
+            if(!dockedTV()){
+                root.removeAllViews();
+                activeScroll=null;infoPanel=null;content=null;body=null;catalogStatus=null;
+            }
+        }
+        super.onStop();
+    }
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(artwork!=null && level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) artwork.trimDecoded();
+    }
     @Override protected void onResume(){
         super.onResume();
-        if (BuildConfig.PHONE && library!=null && root!=null && page!=null && !page.equals("loading")) { library=new Library(this); if(console==Console.SWITCH || page.equals("home")) render(); }
+        boolean resumeSwitch=switchSleeping;
+        if(resumeSwitch){switchSleeping=false;artwork.resumeAfterGame();}
+        switchLaunchPending=false;
+        if(resumeSwitch && library!=null){library=new Library(this);render();}
+        if (!resumeSwitch && BuildConfig.PHONE && library!=null && root!=null && page!=null && !page.equals("loading")) { library=new Library(this); if(console==Console.SWITCH || page.equals("home")) render(); }
         if(BuildConfig.PHONE&&page!=null&&page.equals("phone")&&root!=null)render();   // back from the file access setting
         if(drive!=null)Screenshots.uploadPending(this,drive);
         if(drive!=null)drive.inMenu();
