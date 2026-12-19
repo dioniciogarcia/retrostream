@@ -4,7 +4,7 @@ runtime or disabling its packer consistency checks. Reuse the native packer tool
 from the exact official release; compile the game host, JNI and Android code from source."""
 import hashlib, io, pathlib, re, sys, zipfile, xml.etree.ElementTree as ET
 root, apk, stage = map(pathlib.Path, sys.argv[1:4])
-assert hashlib.sha256(apk.read_bytes()).hexdigest() == "b7d182697136782c591feb3d60549852894e720fc859a2019f5be028411d6300"
+assert hashlib.sha256(apk.read_bytes()).hexdigest() == "5ec4a38b2d1317318d00667762d9d70888897072b5a1ef4da35ae5714b8e0de5"
 stage.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(apk) as src:
     (stage / "lib").mkdir(exist_ok=True)
@@ -13,6 +13,19 @@ with zipfile.ZipFile(apk) as src:
             (stage / "lib" / pathlib.PurePosixPath(n).name).write_bytes(src.read(n))
     with zipfile.ZipFile(io.BytesIO(src.read("assets/pack/python.zip"))) as py:
         py.extractall(stage / "python")
+    # The official release already contains its captured Vulkan prewarm keys.
+    # Reuse only those runtime metadata assets, checked against the exact source's
+    # release manifest. Never silently substitute an empty seed for a supported title.
+    seed_dir = stage / "prewarm"
+    seed_dir.mkdir(exist_ok=True)
+    expected = (root / "peanuts/prewarm-sha256.tsv").read_text().splitlines()
+    for line in expected:
+        title, digest = line.split("\t")
+        assert re.fullmatch(r"[0-9A-F]{16}", title) and re.fullmatch(r"[0-9a-f]{64}", digest)
+        data = src.read(f"assets/profiles/{title}.seed")
+        assert data and hashlib.sha256(data).hexdigest() == digest, f"Prewarm seed mismatch: {title}"
+        (seed_dir / f"{title}.seed").write_bytes(data)
+    print(f"Verified {len(expected)} official Vulkan prewarm seeds")
 app=root/"android/app"
 gradle=app/"build.gradle"
 t=gradle.read_text()
@@ -28,7 +41,12 @@ t=re.sub(r"(?ms)^    signingConfigs \{.*?^    \}\n","",t)
 t=re.sub(r"(?m)^            signingConfig nxRelease.*\n","",t)
 t=re.sub(r"(?m)^            debuggable !nxRelease.*\n","",t)
 t=t.replace("            minifyEnabled false","            minifyEnabled false")
-# use the upstream generic host; disable self-updates via nxRelease=false, no Nextendo identity.
+# Match the stable runtime flags, but this AAR is not a standalone signed APK.
+# The enclosing RetroStream APK retains its own signing key and package identity.
+# Updater.sources also requires the official application ID; release mode disables
+# update.txt overrides, and the workflow continues to disable Nextendo.
+replace("if (nxRelease && !(signStore && signAlias && signPass && new File(signStore).isFile()))\n    throw new GradleException('nxRelease needs the release key: NX_SIGN_STORE (an existing keystore), NX_SIGN_ALIAS and NX_SIGN_PASS')", "// RetroStream signs the enclosing APK, not this embedded library.")
+
 gradle.write_text(t)
 
 ns="http://schemas.android.com/apk/res/android"
@@ -308,3 +326,21 @@ ingame.write_text(t)
 inject("dev/peanuts/ingame/Rail.java", 'return "General".equals(tab) ? "Menu settings" : tab;', 'return "General".equals(tab) ? "Menu settings" : "Peanuts".equals(tab) ? "Session" : tab;')
 inject("dev/nxnative/android/InGamePanel.java", 'new GameMenu.Item("stop", "Stop the game", false,', 'new GameMenu.Item("stop", "Return to library", false,')
 print("Unified Switch navigation, startup artwork, and game menu prepared")
+
+# The original menu killed the process immediately, before onStop could drain
+# the host and synchronously save its Vulkan pipeline cache. Reuse the upstream
+# lifecycle transition (dm_gfx_suspend -> mtl_drain -> vka_pso_save(1)), not an
+# arbitrary delay. A game already suspended has already completed the drain.
+inject("dev/nxnative/android/GameActivity.java", "    /** A game a frontend started (FrontendLaunch):",
+       """    void flushShaderCacheBeforeExit() {
+        if (!started) return;
+        Native.note("RetroStream: draining host and persisting pipeline cache before exit");
+        Native.lifecycle(1);
+        Native.note("RetroStream: host suspended; pipeline cache flush finished");
+    }
+
+    /** A game a frontend started (FrontendLaunch):""")
+inject("dev/nxnative/android/InGamePanel.java", '            Native.note("stopped by the user");',
+       '''            if (a instanceof GameActivity) ((GameActivity) a).flushShaderCacheBeforeExit();
+            Native.note("stopped by the user");''')
+print("Cache-safe Return to library prepared")

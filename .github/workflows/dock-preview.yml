@@ -51,17 +51,19 @@ jobs:
       - name: Checkout upstream source and exact release packer
         run: |
           git clone --filter=blob:none --no-checkout https://github.com/igawa6/peanuts-native.git "$RUNNER_TEMP/peanuts"
-          git -C "$RUNNER_TEMP/peanuts" checkout --detach 7ee9f0c957e9dc88ecb4c696062a41b819a0dc36
+          git -C "$RUNNER_TEMP/peanuts" checkout --detach b208b0cc8ca47ddb38acfe956aa6e7a6a07847d2
           git -C "$RUNNER_TEMP/peanuts" submodule update --init --recursive
-          curl --fail --location --retry 3 -o "$RUNNER_TEMP/peanuts.apk" https://github.com/igawa6/peanuts-native/releases/download/v0.2.2-1/PeanutsNative-0.2.2.apk
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/peanuts.apk" https://github.com/igawa6/peanuts-native/releases/download/v0.2.2.1-1/PeanutsNative-0.2.2.1.apk
       - name: Prepare native engine library
         run: |
           python tools/peanuts/prepare.py "$RUNNER_TEMP/peanuts" "$RUNNER_TEMP/peanuts.apk" "$RUNNER_TEMP/pn-stage"
           python -m pip install pillow fonttools
       - name: Compile Peanuts host, importer, Java and resources into AAR
         working-directory: ${{ runner.temp }}/peanuts/android/app
+        env:
+          PN_PREWARM_SEEDS: ${{ runner.temp }}/pn-stage/prewarm
         run: |
-          gradle --no-daemon assembleRelease -PnxApp=peanuts -PnxLabel=RetroStream -PnxVersion=0.2.2 -PnxRelease=false -PnxPackStage="$RUNNER_TEMP/pn-stage" -PnxKits=remote -PnxNextendo=false
+          gradle --no-daemon assembleRelease -PnxApp=peanuts -PnxLabel=RetroStream -PnxVersion=0.2.2.1 -PnxRelease=true -PnxPackStage="$RUNNER_TEMP/pn-stage" -PnxKits=remote -PnxNextendo=false
       - name: Install engine module in RetroStream build
         run: |
           mkdir -p app/libs
@@ -82,7 +84,7 @@ jobs:
           apk=app/build/outputs/apk/phone/release/app-phone-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='com.tirso.retrostream.phone.beta'"
-          python tools/peanuts/verify.py "$apk"
+          python tools/peanuts/verify.py "$apk" "$RUNNER_TEMP/peanuts/peanuts/prewarm-sha256.tsv"
           sha256sum "$apk"
       - name: Verify signing continuity and prepare private draft
         if: steps.signing.outputs.persistent == 'true'
