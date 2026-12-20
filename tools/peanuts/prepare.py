@@ -358,7 +358,7 @@ inject("dev/nxnative/android/GameSettings.java",
             Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());
             LinearLayout optimization = Ui.add(content, Ui.listCard(a), 12);
             optimization.addView(new Ui.Setting(a, "⚡", "Performance profile", v -> RetroPerformance.picker(a, id, g.name, again))
-                    .value(RetroPerformance.label(a,id)).note("Optional render scale limit; next startup only. Driver and FPS settings stay yours.").chevron(a).view);
+                    .value(RetroPerformance.label(a,id)).note("Optional render limit or device recommendation; next startup only. No automatic driver or FPS changes.").chevron(a).view);
             optimization.addView(new Ui.Setting(a, "💾", "Shader cache", v -> RetroPerformance.showCache(a,id,g.name))
                     .note("View saved pipeline cache size and prewarm data.").chevron(a).view);
         }''')
