@@ -59,6 +59,11 @@ jobs:
           git -C "$RUNNER_TEMP/peanuts" checkout --detach cd676cc6d68df43675f784ad2942ad8f6ce42a57
           git -C "$RUNNER_TEMP/peanuts" submodule update --init --recursive
           curl --fail --location --retry 3 -o "$RUNNER_TEMP/peanuts.apk" https://github.com/igawa6/peanuts-native/releases/download/v0.2.3-1/PeanutsNative-0.2.3.apk
+      - name: Restore and verify upstream build tables
+        working-directory: ${{ runner.temp }}/peanuts
+        run: |
+          python3 scripts/tables.py get
+          python3 scripts/tables.py check
       - name: Install pinned Rust toolchain for signed kit support
         working-directory: ${{ runner.temp }}/peanuts/crates
         run: |
