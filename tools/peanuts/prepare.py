@@ -323,7 +323,7 @@ for path,cls in (("dev/peanuts/ui/StartCover.java","Shell"),("dev/peanuts/ui/Pre
     f.write_text(code)
 inject("dev/peanuts/ui/StartCover.java", '        } else title = null;\n        setContentDescription',
        '''        } else title = null;
-        TextView status=PUi.text(act, "es".equals(act.getSharedPreferences("language",0).getString("lang",java.util.Locale.getDefault().getLanguage())) ? "Iniciando juego…" : "Starting game…", 15, R.color.bn_text_2, 500);
+        TextView status=PUi.text(act, "es".equals(act.getSharedPreferences("language",0).getString("lang",java.util.Locale.getDefault().getLanguage())) ? "Iniciando juego…" : "Starting game…", 15, R.color.pn_text_2, 500);
         status.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-2,-2);
         sp.topMargin=PUi.dp(act,16);
