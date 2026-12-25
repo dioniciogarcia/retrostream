@@ -13,7 +13,7 @@ final class SwitchLibrary {
         List<Game> out = new ArrayList<>();
         if (!BuildConfig.PHONE) return out;
         try {
-            Class<?> bridge = Class.forName("dev.nxnative.android.RetroMigrationBridge");
+            Class<?> bridge = Class.forName("dev.peanuts.app.RetroMigrationBridge");
             Object rows = bridge.getMethod("library", Context.class).invoke(null, context);
             if (rows instanceof Iterable<?>) for (Object row : (Iterable<?>) rows) {
                 if (!(row instanceof String[])) continue;

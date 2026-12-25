@@ -1297,6 +1297,7 @@ public class MainActivity extends Activity {
         LinearLayout group=sGroup("Nintendo Switch");
         sItem(group,T.english()?"Add game":"Añadir juego",T.english()?"Select your own game files":"Selecciona tus archivos de juego","switch_add",0xFFE60035,null,()->PeanutsShelf.openAdd(this));
         sItem(group,T.english()?"Preparation queue":"Cola de preparación",T.english()?"Game preparation and shader progress":"Preparación y progreso de sombreadores","switch_builds",0xFFE60035,null,()->PeanutsShelf.openBuilds(this));
+        sItem(group,T.english()?"Build kits":"Kits de compilación",T.english()?"Download, import and manage signed .pnk kits":"Descarga, importa y gestiona kits .pnk firmados","switch_kits",0xFFE60035,null,()->PeanutsShelf.openKits(this));
         sItem(group,T.english()?"Graphics and GPU driver":"Gráficos y controlador GPU","", "switch_graphics",0xFFE60035,null,()->PeanutsShelf.openSettingsSection(this,"GPU driver"));
         sItem(group,T.english()?"Controllers":"Mandos","", "switch_controls",0xFFE60035,null,()->PeanutsShelf.openSettingsSection(this,"Controllers"));
         sItem(group,T.english()?"Keys and firmware":"Claves y firmware","", "switch_firmware",0xFFE60035,null,()->PeanutsShelf.openSettingsSection(this,"Firmware"));

@@ -31,19 +31,20 @@ class PeanutsShelf : Activity() {
 
         }
         @JvmStatic fun integratedGames(context:android.content.Context):Map<String,String> {
-            val bridge=Class.forName("dev.nxnative.android.RetroMigrationBridge")
+            val bridge=Class.forName("dev.peanuts.app.RetroMigrationBridge")
             @Suppress("UNCHECKED_CAST")
             val map=bridge.getMethod("catalog",android.content.Context::class.java).invoke(null,context) as Map<String,String>
             return map.entries.sortedBy { it.value.lowercase() }.associate { it.key to it.value }
         }
         // No engine launcher task: management opens over its existing RetroStream page.
         private fun openPanel(host: Activity, configure: Intent.() -> Unit) {
-            val i=Intent().setClassName(host.packageName,"dev.nxnative.android.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION).apply(configure)
+            val i=Intent().setClassName(host.packageName,"dev.peanuts.app.MainActivity").addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION).apply(configure)
             runCatching { host.startActivity(i); host.overridePendingTransition(0,0) }
                 .onFailure { Toast.makeText(host,"No se pudo abrir la herramienta de Switch",Toast.LENGTH_LONG).show() }
         }
         @JvmStatic fun openAdd(host: Activity) = openPanel(host) { putExtra("retrostream_add", true) }
         @JvmStatic fun openBuilds(host: Activity) = openPanel(host) { putExtra("retrostream_builds", true) }
+        @JvmStatic fun openKits(host: Activity) = openPanel(host) { putExtra("retrostream_kits", true) }
         @JvmStatic fun openSettingsSection(host: Activity, section: String) = openPanel(host) { putExtra("retrostream_settings",true); putExtra("retrostream_section", section) }
         @JvmStatic fun openMigration(host:Activity) {
             openPanel(host) { putExtra("retrostream_migrate",true) }
@@ -56,14 +57,14 @@ class PeanutsShelf : Activity() {
         }
         // Reflection keeps the TV/non-embedded variants buildable without the engine AAR.
         @JvmStatic fun performanceLabel(host: Activity, id: String): String = runCatching {
-            Class.forName("dev.nxnative.android.RetroPerformance")
+            Class.forName("dev.peanuts.app.RetroPerformance")
                 .getMethod("label", android.content.Context::class.java, String::class.java)
                 .invoke(null,host,id) as String
         }.getOrDefault(if(T.english()) "Current" else "Actual")
         @JvmStatic fun openPerformance(host: Activity,id: String,name: String,changed: Runnable? = null) {
             if (!Regex("[0-9A-Fa-f]{16}").matches(id)) return
             runCatching {
-                Class.forName("dev.nxnative.android.RetroPerformance")
+                Class.forName("dev.peanuts.app.RetroPerformance")
                     .getMethod("picker", Activity::class.java,String::class.java,String::class.java,Runnable::class.java)
                     .invoke(null,host,id,name,changed)
             }.onFailure { Toast.makeText(host,if(T.english()) "Performance profiles unavailable" else "Perfiles de rendimiento no disponibles",Toast.LENGTH_SHORT).show() }
@@ -76,7 +77,7 @@ class PeanutsShelf : Activity() {
         @JvmStatic fun launch(host:Activity,id:String,display:Int):Boolean {
             if(!Regex("[0-9A-Fa-f]{16}").matches(id)) return false
             val pkg=host.packageName
-            val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,"dev.nxnative.android.FrontendLaunch").putExtra("title_id",id).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            val i=Intent(Intent.ACTION_VIEW).setClassName(pkg,"dev.peanuts.app.FrontendLaunch").putExtra("title_id",id).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             if(display>=0) i.putExtra("rs_dock_display",display).putExtra("console","SWITCH")
             return runCatching { host.startActivity(i); host.overridePendingTransition(0,0) }.onFailure {
                 Toast.makeText(host,"No se pudo abrir el motor integrado.",Toast.LENGTH_LONG).show()
@@ -102,6 +103,7 @@ class PeanutsShelf : Activity() {
         col.addView(message)
         col.addView(button("Preparar y gestionar juegos") { openEngine(this) })
         col.addView(button("Ajustes de Switch") { openSettings(this) })
+        col.addView(button("Kits de compilación") { openKits(this) })
         col.addView(button("Importar juegos y partidas") { openMigration(this) })
         col.addView(button("Elegir carpeta Frontend") {
             val i=Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)

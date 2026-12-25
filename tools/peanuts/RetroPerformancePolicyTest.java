@@ -1,4 +1,4 @@
-package dev.nxnative.android;
+package dev.peanuts.app;
 final class RetroPerformancePolicyTest {
     private static void check(boolean result) { if (!result) throw new AssertionError(); }
     public static void main(String[] args) {
@@ -42,3 +42,4 @@ final class RetroPerformancePolicyTest {
         System.out.println("RetroStream profile and cache policy tests passed");
     }
 }
+

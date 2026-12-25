@@ -1,4 +1,4 @@
-package dev.nxnative.android;
+package dev.peanuts.app;
 
 /** Pure policy: optional limits are never allowed to increase the player's render scale. */
 final class RetroPerformancePolicy {
@@ -67,3 +67,4 @@ final class RetroPerformancePolicy {
                 || name.matches("vk_pipelines\\.keys(?:\\.programs2|\\.[^/]+\\.(?:hot|tf))?");
     }
 }
+

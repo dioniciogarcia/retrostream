@@ -1737,6 +1737,7 @@ class PhoneActivity : Activity() {
         val games = group(col, T.t("Biblioteca"))
         row(games, if(T.english()) "Add game" else "Añadir juego", if(T.english()) "Select your own game files" else "Selecciona tus archivos de juego", "switch_add", p.primary) { PeanutsShelf.openAdd(this) }
         row(games, if(T.english()) "Preparation queue" else "Cola de preparación", if(T.english()) "Prepare games, shaders and build history" else "Preparar juegos, sombreadores e historial", "switch_builds", p.primary) { PeanutsShelf.openBuilds(this) }
+        row(games, if(T.english()) "Build kits" else "Kits de compilación", if(T.english()) "Download, import and manage signed .pnk kits" else "Descarga, importa y gestiona kits .pnk firmados", "switch_kits", p.primary) { PeanutsShelf.openKits(this) }
         row(games, if(T.english()) "Import games and saves" else "Importar juegos y partidas", if(T.english()) "Transfer existing compiled games" else "Transferir juegos ya compilados", "switch_import", p.primary) { PeanutsShelf.openMigration(this) }
         val settings = group(col, T.t("Ajustes"))
         row(settings, if(T.english()) "Graphics and GPU driver" else "Gráficos y controlador GPU", if(T.english()) "Resolution, performance and drivers" else "Resolución, rendimiento y controladores", "switch_graphics", p.primary) { PeanutsShelf.openSettingsSection(this, "GPU driver") }

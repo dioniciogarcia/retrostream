@@ -1,4 +1,4 @@
-package dev.nxnative.android;
+package dev.peanuts.app;
 
 import android.app.Activity;
 import android.content.Context;
@@ -93,3 +93,4 @@ final class RetroDock {
     void rotate() { call("rotate"); }
     void release() { ui.removeCallbacksAndMessages(null); call("release"); }
 }
+

@@ -12,7 +12,7 @@ import android.widget.ScrollView;
 import dev.peanuts.PeanutsPrefs;
 import dev.peanuts.pack.FirstImport;
 import dev.peanuts.pack.PackImport;
-import dev.nxnative.android.RetroMigrationBridge;
+import dev.peanuts.app.RetroMigrationBridge;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
@@ -172,3 +172,4 @@ public final class RetroMigration {
         if(!a.isFinishing()&&!a.isDestroyed())new AlertDialog.Builder(a).setTitle(title).setMessage(text).setPositiveButton("OK",null).show();
     }
 }
+

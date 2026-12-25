@@ -4,7 +4,7 @@ runtime or disabling its packer consistency checks. Reuse the native packer tool
 from the exact official release; compile the game host, JNI and Android code from source."""
 import hashlib, io, pathlib, re, sys, zipfile, xml.etree.ElementTree as ET
 root, apk, stage = map(pathlib.Path, sys.argv[1:4])
-assert hashlib.sha256(apk.read_bytes()).hexdigest() == "5ec4a38b2d1317318d00667762d9d70888897072b5a1ef4da35ae5714b8e0de5"
+assert hashlib.sha256(apk.read_bytes()).hexdigest() == "c4155d4eff2910bfb1953eab5c0eb49ae7a78eca31fba0151b5e867199eb64bd"
 stage.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(apk) as src:
     (stage / "lib").mkdir(exist_ok=True)
@@ -18,7 +18,7 @@ with zipfile.ZipFile(apk) as src:
     # release manifest. Never silently substitute an empty seed for a supported title.
     seed_dir = stage / "prewarm"
     seed_dir.mkdir(exist_ok=True)
-    expected = (root / "peanuts/prewarm-sha256.tsv").read_text().splitlines()
+    expected = (root / "release/prewarm-sha256.tsv").read_text().splitlines()
     for line in expected:
         title, digest = line.split("\t")
         assert re.fullmatch(r"[0-9A-F]{16}", title) and re.fullmatch(r"[0-9a-f]{64}", digest)
@@ -26,7 +26,7 @@ with zipfile.ZipFile(apk) as src:
         assert data and hashlib.sha256(data).hexdigest() == digest, f"Prewarm seed mismatch: {title}"
         (seed_dir / f"{title}.seed").write_bytes(data)
     print(f"Verified {len(expected)} official Vulkan prewarm seeds")
-app=root/"android/app"
+app=root/"app"
 gradle=app/"build.gradle"
 t=gradle.read_text()
 def replace(old,new):
@@ -60,14 +60,19 @@ for manifest in (app/"src/main/AndroidManifest.xml",app/"src/ondevice/AndroidMan
         # Single RetroStream launcher, and internal entry points only.
         for k in list(application.attrib):
             application.attrib.pop(k)
-        application.set(a("name"),"dev.nxnative.android.NxApp")
+        application.set(a("name"),"dev.peanuts.app.NxApp")
         for element in list(application):
             for key in ("name","targetActivity"):
                 val=element.get(a(key),"")
-                if val.startswith("."):element.set(a(key),"dev.nxnative.android"+val)
+                if val.startswith("."):element.set(a(key),"dev.peanuts.app"+val)
             if element.tag=="activity-alias":
-                # Same-app launches explicitly target FrontendLaunch.
-                application.remove(element);continue
+                # Retain only the previous internal class names for existing shortcuts.
+                # No second launcher or externally reachable activity.
+                if element.get(a("name")) not in ("dev.nxnative.android.MainActivity", "dev.nxnative.android.FrontendLaunch"):
+                    application.remove(element);continue
+                element.set(a("exported"),"false")
+                for item in list(element.findall("intent-filter")):element.remove(item)
+                continue
             if element.tag=="activity":
                 element.set(a("exported"),"false")
                 for item in list(element.findall("intent-filter")):element.remove(item)
@@ -75,11 +80,11 @@ for manifest in (app/"src/main/AndroidManifest.xml",app/"src/ondevice/AndroidMan
         # The native game host retains one isolated task for display routing and single-instance safety,
         # but never presents a second app card in Android Recents.
         for element in application.findall("activity"):
-            if element.get(a("name"))=="dev.nxnative.android.MainActivity":
+            if element.get(a("name"))=="dev.peanuts.app.MainActivity":
                 element.set(a("taskAffinity"),"com.tirso.retrostream.phone.beta.library")
                 element.set(a("launchMode"),"singleTop")
                 element.set(a("label"),"RetroStream")
-            elif element.get(a("name"))=="dev.nxnative.android.GameActivity":
+            elif element.get(a("name"))=="dev.peanuts.app.GameActivity":
                 element.set(a("label"),"RetroStream")
                 element.set(a("taskAffinity"),"com.tirso.retrostream.phone.beta.switch_game")
                 element.set(a("excludeFromRecents"),"true")
@@ -91,12 +96,12 @@ for manifest in (app/"src/main/AndroidManifest.xml",app/"src/ondevice/AndroidMan
     else:
         for element in application:
             val=element.get(a("name"),"")
-            if val.startswith("."):element.set(a("name"),"dev.nxnative.android"+val)
+            if val.startswith("."):element.set(a("name"),"dev.peanuts.app"+val)
     doc.write(manifest,encoding="utf-8",xml_declaration=True)
 
 # libadrenotools hook filenames conflict with RetroStream's existing cores. Keep the
 # upstream targets but consistently rename the filenames where the loader requests them.
-for directory in (root/"android",root/"dm"):
+for directory in (root/"app",root/"engine",root/"third_party/libadrenotools"):
     for p in directory.rglob("*"):
         if not p.is_file() or p.suffix not in (".java",".c",".cc",".cpp",".h",".hpp",".kt",".S"):continue
         try:s=p.read_text()
@@ -116,14 +121,14 @@ print("Pinned Peanuts module prepared; official native packer checks remain enab
 
 # Wire the shared-folder migration wizard into the embedded library only.
 here=pathlib.Path(__file__).resolve().parent
-for filename, package in (("RetroMigration.java", "dev/peanuts/ui"), ("RetroMigrationBridge.java", "dev/nxnative/android")):
+for filename, package in (("RetroMigration.java", "dev/peanuts/ui"), ("RetroMigrationBridge.java", "dev/peanuts/app")):
     (app/"src/main/java"/package/filename).write_text((here/filename).read_text())
 def inject(path, old, new):
     p=app/"src/main/java"/path
     t=p.read_text()
     assert t.count(old)==1, (path,old)
     p.write_text(t.replace(old,new,1))
-inject("dev/nxnative/android/MainActivity.java", "private void fromIntent(Intent i) {", """private void fromIntent(Intent i) {
+inject("dev/peanuts/app/MainActivity.java", "private void fromIntent(Intent i) {", """private void fromIntent(Intent i) {
         if(i!=null && i.getBooleanExtra("retrostream_library",false)){
             i.removeExtra("retrostream_library");
             retroStreamDirect=false;
@@ -150,6 +155,13 @@ inject("dev/nxnative/android/MainActivity.java", "private void fromIntent(Intent
             if(section!=null)getWindow().getDecorView().post(()->dev.peanuts.ui.SettingsPage.go(this,section));
             return;
         }
+        if(i!=null && i.getBooleanExtra("retrostream_kits",false)){
+            i.removeExtra("retrostream_kits");
+            retroStreamDirect=true;
+            page(true);
+            getWindow().getDecorView().post(()->dev.peanuts.ui.KitsPage.open(this,false));
+            return;
+        }
         if(i!=null && i.getBooleanExtra("retrostream_add",false)){
             i.removeExtra("retrostream_add");
             retroStreamDirect=true;
@@ -171,12 +183,13 @@ inject("dev/nxnative/android/MainActivity.java", "private void fromIntent(Intent
             getWindow().getDecorView().post(()->dev.peanuts.ui.RetroMigration.open(this));
             return;
         }""")
+inject("dev/peanuts/ui/KitsPage.java", "    static void open(Activity a, boolean companions) {", "    public static void open(Activity a, boolean companions) {")
 inject("dev/peanuts/ui/LibrarySettings.java", "public static boolean result(Activity a, int request, int result, Intent data) {", """public static boolean result(Activity a, int request, int result, Intent data) {
         if (RetroMigration.result(a, request, result, data)) return true;""")
 
 # RetroStream beta's original interface skin. Preserve protocols, copyright and licenses.
 import shutil
-res = app / "src/peanuts/res"
+res = app / "src/main/res"
 brand = res / "drawable-nodpi/rs_switch_brand.png"
 brand.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(here.parents[1] / "app/src/main/res/drawable-nodpi/app_icon.png", brand)
@@ -185,6 +198,9 @@ for name in ("ic_banana.xml", "ic_banana_happy.xml", "ic_banana_happy_mono.xml",
     path=res/"drawable"/name
     if path.is_file(): path.write_text(bitmap)
 for path in (res/"drawable").glob("pn_icon_*.xml"): path.write_text(bitmap)
+for name in ("ic_launcher_badge.xml", "ic_launcher_badge_mono.xml"):
+    path=app/"src/peanuts/res/drawable"/name
+    if path.is_file(): path.write_text(bitmap)
 palette = {"pnBg":"#FF0D1017","pnCard":"#FF171C27","pnCardStroke":"#FF293346","pnTint":"#FF263753",
            "pnBanana":"#FF5084EF","pnBananaDeep":"#FF3767D0","pnOnBanana":"#FFFFFFFF","pnText":"#FFF3F5F9",
            "pnText2":"#FFB1BCD0","pnAccent":"#FF7CA7FF","pnLeaf":"#FF53D69B","pnOnLeaf":"#FF10251D",
@@ -200,19 +216,19 @@ inject("dev/peanuts/ui/Themes.java", 'case BLACK: return "Black";', 'case BLACK:
 inject("dev/peanuts/ui/Themes.java", 'case GAMEART: return "GameArt";', 'case BLACK: return "Black";\n            case GAMEART: return "GameArt";')
 inject("dev/peanuts/ui/Themes.java", 'return CLASSIC.equals(k) ? 0 : id(c, "pn_icon_" + k, "drawable");', 'return id(c, "rs_switch_brand", "drawable");')
 inject("dev/peanuts/ui/Themes.java", 'case BLACK: return "True black, and nothing moves.";', 'case BLACK: return "RetroStream dark. Still background with blue controls.";')
-inject("dev/nxnative/android/MainActivity.java", 'private boolean onHome() {', 'private boolean retroStreamDirect;\n    private boolean onHome() {')
-inject("dev/nxnative/android/MainActivity.java", 'else if (settingsPage || settingsGame != null) page(false);', 'else if (settingsPage || settingsGame != null) { if(retroStreamDirect)finish(); else page(false); }')
-inject("dev/nxnative/android/MainActivity.java", 'this::gameSettingsAgain, () -> page(false)', 'this::gameSettingsAgain, () -> { if(retroStreamDirect)finish(); else page(false); }')
-inject("dev/nxnative/android/MainActivity.java", 'Ui.back(this, v -> page(false)), "Settings", null', 'Ui.back(this, v -> { if(retroStreamDirect)finish(); else page(false); }), "Switch settings", null')
-inject("dev/nxnative/android/MainActivity.java", 'Ui.badge(this, 44), "Peanuts Native"', 'Ui.badge(this, 44), "Nintendo Switch"')
-inject("dev/nxnative/android/MainActivity.java", 'updateRow.value("Peanuts Native " + Updater.version(this)', 'updateRow.value("Integrated Switch runtime " + Updater.version(this)')
+inject("dev/peanuts/app/MainActivity.java", 'private boolean onHome() {', 'private boolean retroStreamDirect;\n    private boolean onHome() {')
+inject("dev/peanuts/app/MainActivity.java", 'else if (settingsPage || settingsGame != null) page(false);', 'else if (settingsPage || settingsGame != null) { if(retroStreamDirect)finish(); else page(false); }')
+inject("dev/peanuts/app/MainActivity.java", 'this::gameSettingsAgain, () -> page(false)', 'this::gameSettingsAgain, () -> { if(retroStreamDirect)finish(); else page(false); }')
+inject("dev/peanuts/app/MainActivity.java", 'Ui.back(this, v -> page(false)), "Settings", null', 'Ui.back(this, v -> { if(retroStreamDirect)finish(); else page(false); }), "Switch settings", null')
+inject("dev/peanuts/app/MainActivity.java", 'Ui.badge(this, 44), "Peanuts Native"', 'Ui.badge(this, 44), "Nintendo Switch"')
+inject("dev/peanuts/app/MainActivity.java", 'updateRow.value("Peanuts Native " + Updater.version(this)', 'updateRow.value("Integrated Switch runtime " + Updater.version(this)')
 inject("dev/peanuts/ui/SettingsPage.java", 'PUi.text(a, "Peanuts Native", 20', 'PUi.text(a, "RetroStream", 20')
 inject("dev/peanuts/ui/SettingsPage.java", '", Peanuts Native. " + line.getText()', '", RetroStream. " + line.getText()')
 # The credits and licenses tabs still identify Peanuts Native and upstream authors.
 inject("dev/peanuts/ui/AboutPage.java", 'PUi.text(a, "Peanuts Native", 24', 'PUi.text(a, "RetroStream · Switch", 24')
 # Direct launch keeps pack, shader and mod validation. Present the driver choice here,
 # rather than redirecting into a second launcher simply because the system driver is selected.
-inject("dev/nxnative/android/FrontendLaunch.java",
+inject("dev/peanuts/app/FrontendLaunch.java",
        'if (GpuDriver.launchesSystem(this, g.titleId)) { home(new File(g.gameDir)); return; }',
        '''if (GpuDriver.launchesSystem(this, g.titleId) && !getIntent().getBooleanExtra("rs_driver_confirmed", false)) {
             new dev.peanuts.ui.Sheet(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -231,7 +247,7 @@ print("RetroStream Switch skin and direct navigation prepared")
 # Keep the Android launch transition from looking like a second application.
 # The separate :game process is intentional: the engine exits that process when
 # a title stops, and its singleTask game window must work independently on HDMI.
-theme_dir=app/"src/peanuts/res/values"
+theme_dir=app/"src/main/res/values"
 (theme_dir/"rs_switch_window.xml").write_text("""<resources>
   <style name="Theme.RsSwitchGame" parent="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
     <item name="android:windowBackground">#FF0D1017</item>
@@ -240,35 +256,35 @@ theme_dir=app/"src/peanuts/res/values"
   </style>
 </resources>
 """)
-inject("dev/nxnative/android/MainActivity.java", 'if (saved != null) settingsPage = saved.getBoolean("settings");', 'if (saved != null) { settingsPage = saved.getBoolean("settings"); retroStreamDirect=saved.getBoolean("rs_direct"); }')
-inject("dev/nxnative/android/MainActivity.java", 'out.putBoolean("settings", settingsPage);', 'out.putBoolean("settings", settingsPage); out.putBoolean("rs_direct",retroStreamDirect);')
-inject("dev/nxnative/android/MainActivity.java", 'super.onNewIntent(i);', 'super.onNewIntent(i); setIntent(i);')
-inject("dev/nxnative/android/MainActivity.java", 'else super.onBackPressed();', 'else if(retroStreamDirect) finish(); else super.onBackPressed();')
+inject("dev/peanuts/app/MainActivity.java", 'if (saved != null) settingsPage = saved.getBoolean("settings");', 'if (saved != null) { settingsPage = saved.getBoolean("settings"); retroStreamDirect=saved.getBoolean("rs_direct"); }')
+inject("dev/peanuts/app/MainActivity.java", 'out.putBoolean("settings", settingsPage);', 'out.putBoolean("settings", settingsPage); out.putBoolean("rs_direct",retroStreamDirect);')
+inject("dev/peanuts/app/MainActivity.java", 'super.onNewIntent(i);', 'super.onNewIntent(i); setIntent(i);')
+inject("dev/peanuts/app/MainActivity.java", 'else if (!backFromPad) super.onBackPressed();', 'else if(retroStreamDirect) finish(); else if (!backFromPad) super.onBackPressed();')
 # A game that needs shaders/repair opens its own settings and runs the original
 # validation flow there, instead of dumping the player into the other library.
-inject("dev/nxnative/android/FrontendLaunch.java",
+inject("dev/peanuts/app/FrontendLaunch.java",
        'Intent h = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);\n        if (game != null) h.putExtra("frontend_game", game.getPath());',
        '''Intent h = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         if (game != null) h.putExtra("frontend_game", game.getPath()).putExtra("retrostream_fallback",true);
         else h.putExtra("retrostream_settings",true).putExtra("retrostream_section","Game folder");''')
-inject("dev/nxnative/android/MainActivity.java", 'if (fg != null) { fromFrontend(new File(fg)); return; }',
+inject("dev/peanuts/app/MainActivity.java", 'if (fg != null) { fromFrontend(new File(fg)); return; }',
        'if (fg != null) { retroStreamDirect=i.getBooleanExtra("retrostream_fallback",false); fromFrontend(new File(fg)); return; }')
-inject("dev/nxnative/android/MainActivity.java", 'for (Game g : games) if (GameList.samePath(g.gameDir, game.getPath())) { launch(g); return; }',
+inject("dev/peanuts/app/MainActivity.java", 'for (Game g : games) if (GameList.samePath(g.gameDir, game.getPath())) { launch(g); return; }',
        'for (Game g : games) if (GameList.samePath(g.gameDir, game.getPath())) { if(retroStreamDirect) gameSettings(g); launch(g); return; }')
-inject("dev/nxnative/android/FrontendLaunch.java",
+inject("dev/peanuts/app/FrontendLaunch.java",
        'Intent play = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)',
        'Intent play = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)')
 # The game's task is distinct when necessary; the profile picker and management pages
 # stay with the caller. No duplicate launcher task or animation is needed.
-inject("dev/nxnative/android/FrontendLaunch.java",
-       'dev.peanuts.Screens.startGame(this, play);',
-       'dev.peanuts.Screens.startGame(this, play); overridePendingTransition(0,0);')
-inject("dev/nxnative/android/MainActivity.java",
-       'dev.peanuts.Screens.startGame(this, intent);',
+inject("dev/peanuts/app/FrontendLaunch.java",
+       'dev.peanuts.screens.Screens.startGame(this, play);',
+       'dev.peanuts.screens.Screens.startGame(this, play); overridePendingTransition(0,0);')
+inject("dev/peanuts/app/MainActivity.java",
+       'dev.peanuts.screens.Screens.startGame(this, intent);',
        '''if(retroStreamDirect) intent.putExtra("frontend",true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        dev.peanuts.Screens.startGame(this, intent);
+        dev.peanuts.screens.Screens.startGame(this, intent);
         if(retroStreamDirect) { finish(); overridePendingTransition(0,0); }''')
-inject("dev/nxnative/android/GameActivity.java",
+inject("dev/peanuts/app/GameActivity.java",
        'void backToFrontend() { if (getIntent().getBooleanExtra("frontend", false)) moveTaskToBack(true); }',
        '''void backToFrontend() {
         if (getIntent().getBooleanExtra("frontend", false)) {
@@ -278,8 +294,8 @@ inject("dev/nxnative/android/GameActivity.java",
     }''')
 # The dedicated Builds tool goes back to RetroStream, not to the engine's library.
 inject("dev/peanuts/ui/BuildsPage.java",
-       'observer = null;\n        dev.nxnative.android.GamePagePort.showHome(a);',
-       'observer = null;\n        if(a.getIntent().getBooleanExtra("rs_builds_direct",false)) { a.finish(); a.overridePendingTransition(0,0); } else dev.nxnative.android.GamePagePort.showHome(a);')
+       'observer = null;\n        dev.peanuts.app.GamePagePort.showHome(a);',
+       'observer = null;\n        if(a.getIntent().getBooleanExtra("rs_builds_direct",false)) { a.finish(); a.overridePendingTransition(0,0); } else dev.peanuts.app.GamePagePort.showHome(a);')
 # A plain, artwork-led startup and shader screen, with no mascot animation.
 # Retain all progress, abort, crash-log and play-anyway controls.
 for path,act,size in (("dev/peanuts/ui/StartCover.java","act","COVER_DP"),("dev/peanuts/ui/PrepareCover.java","a","176")):
@@ -324,14 +340,14 @@ for old,new in {"#FFD9B45A":"#FF7CA7FF","#FFFFF1D2":"#FFF3F5F9","#FFFFD54F":"#FF
 ingame.write_text(t)
 # Preserve the internal tab identifier for all existing quick-menu routing, change only its visible title.
 inject("dev/peanuts/ingame/Rail.java", 'return "General".equals(tab) ? "Menu settings" : tab;', 'return "General".equals(tab) ? "Menu settings" : "Peanuts".equals(tab) ? "Session" : tab;')
-inject("dev/nxnative/android/InGamePanel.java", 'new GameMenu.Item("stop", "Stop the game", false,', 'new GameMenu.Item("stop", "Return to library", false,')
+inject("dev/peanuts/app/InGamePanel.java", 'new GameMenu.Item("stop", "Stop the game", false,', 'new GameMenu.Item("stop", "Return to library", false,')
 print("Unified Switch navigation, startup artwork, and game menu prepared")
 
 # The original menu killed the process immediately, before onStop could drain
 # the host and synchronously save its Vulkan pipeline cache. Reuse the upstream
 # lifecycle transition (dm_gfx_suspend -> mtl_drain -> vka_pso_save(1)), not an
 # arbitrary delay. A game already suspended has already completed the drain.
-inject("dev/nxnative/android/GameActivity.java", "    /** A game a frontend started (FrontendLaunch):",
+inject("dev/peanuts/app/GameActivity.java", "    /** A game a frontend started (FrontendLaunch):",
        """    void flushShaderCacheBeforeExit() {
         if (!started) return;
         Native.note("RetroStream: draining host and persisting pipeline cache before exit");
@@ -340,7 +356,7 @@ inject("dev/nxnative/android/GameActivity.java", "    /** A game a frontend star
     }
 
     /** A game a frontend started (FrontendLaunch):""")
-inject("dev/nxnative/android/InGamePanel.java", '            Native.note("stopped by the user");',
+inject("dev/peanuts/app/InGamePanel.java", '            Native.note("stopped by the user");',
        '''            if (a instanceof GameActivity) ((GameActivity) a).flushShaderCacheBeforeExit();
             Native.note("stopped by the user");''')
 print("Cache-safe Return to library prepared")
@@ -348,11 +364,11 @@ print("Cache-safe Return to library prepared")
 # Optional per-title performance profiles. Capture/builds always use the original
 # engine settings; we never rewrite existing preferences, caches or game data.
 for filename in ("RetroPerformance.java", "RetroPerformancePolicy.java"):
-    (app/"src/main/java/dev/nxnative/android"/filename).write_text((here/filename).read_text())
-inject("dev/nxnative/android/GameActivity.java",
+    (app/"src/main/java/dev/peanuts/app"/filename).write_text((here/filename).read_text())
+inject("dev/peanuts/app/GameActivity.java",
        '        ResScale.env(this, id, env);',
        '        if (dev.peanuts.build.ShaderCapture.active(this)) ResScale.env(this, id, env); else RetroPerformance.scaleEnv(this, id, env);')
-inject("dev/nxnative/android/GameSettings.java",
+inject("dev/peanuts/app/GameSettings.java",
        '        if (perf) Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());',
        '''        if (perf) {
             Ui.add(content, Ui.statusChip(a, chipText(a, id)), 12, Ui.wrap());
@@ -365,13 +381,13 @@ inject("dev/nxnative/android/GameSettings.java",
 # Read-only inspection also works from the game process. Editing profiles is
 # deliberately done from the library process to avoid cross-process preference
 # races; the game's next process sees the committed value.
-inject("dev/nxnative/android/InGamePanel.java",
-       '        rows.add(new GameMenu.Item("log", "Share log", false, () -> menu.close(() -> shareLog(a, id, name))));',
+inject("dev/peanuts/app/InGamePanel.java",
+       '        rows.add(new GameMenu.Item("log", "Share log", false, () -> {',
        '''        rows.add(new GameMenu.Item("log", "Shader cache", true, () -> menu.close(() -> RetroPerformance.showCache(a,id,name))));
-        rows.add(new GameMenu.Item("log", "Share log", false, () -> menu.close(() -> shareLog(a, id, name))));''')
+        rows.add(new GameMenu.Item("log", "Share log", false, () -> {''')
 print("RetroStream performance profiles and read-only cache inspection prepared")
 
-inject("dev/nxnative/android/GameActivity.java",
+inject("dev/peanuts/app/GameActivity.java",
        '            Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host\'s [vk] driver line says which ran)");',
        '''            Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
             if (!dev.peanuts.build.ShaderCapture.active(this)) Native.note("RetroStream performance profile: " + RetroPerformance.label(this,id) + " (optional render scale ceiling; user env overrides take precedence)");''')
@@ -381,22 +397,22 @@ inject("dev/nxnative/android/GameActivity.java",
 # frontend validation / user picker / fallback and keep the native game's activity
 # on the phone. A Samsung mirror-only HDMI display may refuse an activity launch
 # even when it accepts a Presentation.
-(app/"src/main/java/dev/nxnative/android/RetroDock.java").write_text((here/"RetroDock.java").read_text())
-inject("dev/nxnative/android/FrontendLaunch.java",
-       '        dev.peanuts.Screens.startGame(this, play); overridePendingTransition(0,0);',
+(app/"src/main/java/dev/peanuts/app/RetroDock.java").write_text((here/"RetroDock.java").read_text())
+inject("dev/peanuts/app/FrontendLaunch.java",
+       '        dev.peanuts.screens.Screens.startGame(this, play); overridePendingTransition(0,0);',
        '''        if(getIntent().hasExtra("rs_dock_display")) play.putExtra("rs_dock_display",getIntent().getIntExtra("rs_dock_display",-1)).putExtra("console","SWITCH");
-        dev.peanuts.Screens.startGame(this, play); overridePendingTransition(0,0);''')
-inject("dev/nxnative/android/FrontendLaunch.java",
+        dev.peanuts.screens.Screens.startGame(this, play); overridePendingTransition(0,0);''')
+inject("dev/peanuts/app/FrontendLaunch.java",
        '        if (game != null) h.putExtra("frontend_game", game.getPath()).putExtra("retrostream_fallback",true);',
        '''        if(getIntent().hasExtra("rs_dock_display")) h.putExtra("rs_dock_display",getIntent().getIntExtra("rs_dock_display",-1));
         if (game != null) h.putExtra("frontend_game", game.getPath()).putExtra("retrostream_fallback",true);''')
-inject("dev/nxnative/android/MainActivity.java",
+inject("dev/peanuts/app/MainActivity.java",
        '        if(retroStreamDirect) intent.putExtra("frontend",true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);',
        '''        if(retroStreamDirect) {
             intent.putExtra("frontend",true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
             if(getIntent().hasExtra("rs_dock_display")) intent.putExtra("rs_dock_display",getIntent().getIntExtra("rs_dock_display",-1)).putExtra("console","SWITCH");
         }''')
-inject("dev/peanuts/Screens.java",
+inject("dev/peanuts/screens/Screens.java",
        '        int own = displayOf(launcher);',
        '''        if(intent.hasExtra("rs_dock_display")) {
             GameReturn.startedOn(launcher, Display.INVALID_DISPLAY);
@@ -407,62 +423,62 @@ inject("dev/peanuts/Screens.java",
 # Keep the required pack upgrade and session start clock. The embedded dock
 # presentation owns HDMI; no second companion or automatic display move can
 # compete for that window in this launch. Normal handheld starts are untouched.
-inject("dev/peanuts/Companion.java",
+inject("dev/peanuts/companion/Companion.java",
        '        startedAt = android.os.SystemClock.elapsedRealtime();',
        '''        startedAt = android.os.SystemClock.elapsedRealtime();
         if(game.getIntent().hasExtra("rs_dock_display")) { stopped=true; return; }''')
-inject("dev/peanuts/Companion.java",
+inject("dev/peanuts/companion/Companion.java",
        '    public static boolean inMenu(Activity game) {',
        '''    public static boolean inMenu(Activity game) {
         if(game.getIntent().hasExtra("rs_dock_display")) return false;''')
-inject("dev/nxnative/android/GameActivity.java",
+inject("dev/peanuts/app/GameActivity.java",
        '    private SurfaceView gameSurface;',
        '    private RetroDock rsDock;\n    private SurfaceView gameSurface;')
-inject("dev/nxnative/android/GameActivity.java",
-       '        dev.peanuts.CompanionBeside.attach(this, root, surface, controls);',
-       '        if(!getIntent().hasExtra("rs_dock_display")) dev.peanuts.CompanionBeside.attach(this, root, surface, controls);')
-inject("dev/nxnative/android/GameActivity.java",
-       '        setContentView(root);\n        dev.peanuts.TvPicture.fit(this);',
+inject("dev/peanuts/app/GameActivity.java",
+       '        dev.peanuts.companion.CompanionBeside.attach(this, root, surface, controls);',
+       '        if(!getIntent().hasExtra("rs_dock_display")) dev.peanuts.companion.CompanionBeside.attach(this, root, surface, controls);')
+inject("dev/peanuts/app/GameActivity.java",
+       '        setContentView(root);\n        dev.peanuts.screens.TvPicture.fit(this);',
        '''        if(getIntent().hasExtra("rs_dock_display") && !dev.peanuts.build.ShaderCapture.active(this))
             rsDock=new RetroDock(this,root,surface);
         if(rsDock==null || !rsDock.initial()) { if(root.getParent()==null) setContentView(root); }
-        if(rsDock==null || !rsDock.active()) dev.peanuts.TvPicture.fit(this);''')
-inject("dev/nxnative/android/GameActivity.java",
-       '        dev.peanuts.Companion.env(this, id, env);',
-       '''        if(rsDock!=null) env.add("PN_COMPANION=off"); else dev.peanuts.Companion.env(this, id, env);''')
-inject("dev/nxnative/android/GameActivity.java",
+        if(rsDock==null || !rsDock.active()) dev.peanuts.screens.TvPicture.fit(this);''')
+inject("dev/peanuts/app/GameActivity.java",
+       '        dev.peanuts.companion.Companion.env(this, id, env);',
+       '''        if(rsDock!=null) env.add("PN_COMPANION=off"); else dev.peanuts.companion.Companion.env(this, id, env);''')
+inject("dev/peanuts/app/GameActivity.java",
        '        super.onStart();\n        if (!started) return;',
        '''        super.onStart();
         if(rsDock!=null) rsDock.resume();
         if (!started) return;''')
-inject("dev/nxnative/android/GameActivity.java",
+inject("dev/peanuts/app/GameActivity.java",
        '        super.onResume();\n        resumedNow = true;',
        '''        super.onResume();
         if(rsDock!=null && rsDock.pending()) restoreHdmi();
         resumedNow = true;''')
-inject("dev/nxnative/android/GameActivity.java",
+inject("dev/peanuts/app/GameActivity.java",
        '        super.onStop();\n    }\n    @Override public void onConfigurationChanged',
        '''        if(rsDock!=null) rsDock.stop();
         super.onStop();
     }
     @Override public void onConfigurationChanged''')
-inject("dev/nxnative/android/GameActivity.java",
-       '        dev.peanuts.TvPicture.fit(this);   // PEANUTS: the game moved to a TV or back to the device\'s screen (#358)',
-       '''        if(rsDock!=null && rsDock.active()) rsDock.rotate(); else dev.peanuts.TvPicture.fit(this);''')
-inject("dev/nxnative/android/GameActivity.java",
+inject("dev/peanuts/app/GameActivity.java",
+       '        dev.peanuts.screens.TvPicture.fit(this);   // the game moved to a TV or back to the device\'s screen (#358)',
+       '''        if(rsDock!=null && rsDock.active()) rsDock.rotate(); else dev.peanuts.screens.TvPicture.fit(this);''')
+inject("dev/peanuts/app/GameActivity.java",
        '        super.onDestroy();\n    }\n\n    /** Play on another game',
        '''        if(rsDock!=null) rsDock.release();
         super.onDestroy();
     }
 
     /** Play on another game''')
-inject("dev/nxnative/android/GameActivity.java",
+inject("dev/peanuts/app/GameActivity.java",
        '        if (want == null || want.equals(have)) return;',
        '''        if (want == null || want.equals(have)) {
             if(rsDock!=null && i.hasExtra("rs_dock_display")) rsDock.request(i.getIntExtra("rs_dock_display",-1));
             return;
         }''')
-inject("dev/nxnative/android/GameActivity.java",
+inject("dev/peanuts/app/GameActivity.java",
        '    /** The in-game panel\'s Pause */',
        '''    void restoreHdmi() {
         if(rsDock==null) return;
@@ -476,9 +492,10 @@ inject("dev/nxnative/android/GameActivity.java",
     }
 
     /** The in-game panel's Pause */''')
-inject("dev/nxnative/android/InGamePanel.java",
+inject("dev/peanuts/app/InGamePanel.java",
        '        rows.add(new GameMenu.Item("play", "Back to the game", false, () -> menu.close(null)));',
        '''        rows.add(new GameMenu.Item("play", "Back to the game", false, () -> menu.close(null)));
         if(a instanceof GameActivity && a.getIntent().hasExtra("rs_dock_display"))
             rows.add(new GameMenu.Item("display", "Restore HDMI output", false, () -> menu.close(() -> ((GameActivity)a).restoreHdmi())));''')
 print("Embedded Switch independent HDMI presentation and reconnect controls prepared")
+

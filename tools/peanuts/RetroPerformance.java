@@ -1,4 +1,4 @@
-package dev.nxnative.android;
+package dev.peanuts.app;
 
 import android.app.Activity;
 import android.app.ActivityManager;
@@ -100,7 +100,7 @@ public final class RetroPerformance {
                 + "\n" + tr(a,"With device profile: ","Con perfil del dispositivo: ") + scale(Math.min(base,d.cap))
                 + "\n\n" + tr(a,"Selected driver: ","Controlador seleccionado: ") + driver + "\n" + advice
                 + "\n\n" + tr(a,"Console mode: ","Modo de consola: ") + console
-                + "\n" + tr(a,"Frame generation: ","Generación de fotogramas: ") + (Lsfg.on(a,id) ? tr(a,"On","Activada") : tr(a,"Off","Desactivada"))
+                + "\n" + tr(a,"Frame generation: ","Generación de fotogramas: ") + (Lsfg.on(a,id) ? FrameGenChoice.name(Lsfg.choice(a,id)) : tr(a,"Off","Desactivada"))
                 + (light ? "\n" + tr(a,"For a lighter setup, use Handheld where available and turn off frame generation.",
                                          "Para reducir la carga, usa modo portátil si está disponible y desactiva la generación de fotogramas.") : "")
                 + "\n\n" + tr(a,"A starting recommendation, not a benchmark. Advanced environment overrides still take precedence. The profile never raises your scale.",
@@ -125,7 +125,7 @@ public final class RetroPerformance {
                 .setMessage(body + "\n\n" + tr(a,"This changes the game's existing engine settings. The GPU driver, resolution, saves and cache stay the same. You can change these options again in Game settings.",
                     "Se modifican los ajustes del motor de este juego. No cambian el controlador, la resolución, las partidas ni la caché. Puedes volver a cambiar estas opciones en Ajustes del juego."))
                 .setPositiveButton(tr(a,"Apply","Aplicar"),(x,w)->{
-                    SharedPreferences.Editor e = Prefs.of(a).edit().putBoolean(Prefs.gameKey("lsfg",id),false);
+                    SharedPreferences.Editor e = Prefs.of(a).edit().putInt(Prefs.gameKey(FrameGenChoice.KEY,id),FrameGenChoice.OFF);
                     if (canChooseConsole) e.putInt(Prefs.gameKey(ScreenMode.KEY,id),1);
                     boolean ok = e.commit();
                     Toast.makeText(a,ok ? tr(a,"Saved for this game. Restart it to apply.","Guardado para este juego. Reinícialo para aplicar.")
@@ -202,3 +202,4 @@ public final class RetroPerformance {
                 .setMessage(status).setPositiveButton(tr(a,"Close","Cerrar"),null).show();
     }
 }
+
