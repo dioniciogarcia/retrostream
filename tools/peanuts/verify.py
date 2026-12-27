@@ -17,6 +17,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     assert b"retrostream_kits" in dex, "RetroStream kit manager entry missing"
     assert b"Ldev/peanuts/app/FrameGenChoice;" in dex, "New frame generation selection missing"
     assert b"applyPhoneDashboardOrientation" in dex and b"pictureBounds" in dex, "Independent dock orientation hooks missing"
+    assert b"restoreHdmiAutomatically" in dex and b"mountAutomatic" in dex and b"rsDockSurfaceReady" in dex, "Automatic HDMI reconnect hooks missing"
     if len(sys.argv) > 2:
         assert b"peanuts-native-0.2.3\x00" in dex, "Stable embedded engine version missing"
         assert b"flushShaderCacheBeforeExit" in dex, "Cache-safe exit hook missing"

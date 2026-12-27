@@ -127,7 +127,7 @@ jobs:
           tar --exclude=.git --exclude=.gradle --exclude='*/build' --exclude='*/.cxx' --exclude='*/__pycache__' -cf - -C "$RUNNER_TEMP/peanuts" . | tar -xf - -C "$RUNNER_TEMP/rs-source/embedded-engine"
           tar -czf dist/RetroStream-Beta-source.tar.gz -C "$RUNNER_TEMP/rs-source" .
           tag="beta-${GITHUB_RUN_NUMBER}"
-          printf 'Private draft beta. Build: %s. Package: com.tirso.retrostream.phone.beta. Embedded Switch engine: Peanuts Native 0.2.3 (corrected 25 December release). Signed .pnk kits via Switch settings > Build kits. Independent phone dashboard rotation during HDMI gameplay; normal handheld rotation is unchanged.\n\nInstall over the previous beta; keep the same signing certificate. Direct APK only for intended testers. Corresponding source and licenses accompany this APK.\n' "$((1000+GITHUB_RUN_NUMBER))" > "$RUNNER_TEMP/beta-notes.md"
+          printf 'Private draft beta. Build: %s. Package: com.tirso.retrostream.phone.beta. Embedded Switch engine: Peanuts Native 0.2.3 (corrected 25 December release). Signed .pnk kits via Switch settings > Build kits. Independent phone dashboard rotation during HDMI gameplay; normal handheld rotation is unchanged. Automatic HDMI redocking during an existing Switch session.\n\nInstall over the previous beta; keep the same signing certificate. Direct APK only for intended testers. Corresponding source and licenses accompany this APK.\n' "$((1000+GITHUB_RUN_NUMBER))" > "$RUNNER_TEMP/beta-notes.md"
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --draft --prerelease --title "RetroStream 1.1.0 Beta $GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/beta-notes.md"
       - name: Remove local signing key
         if: always()

@@ -28,6 +28,41 @@ final class RetroDock {
     private int wanted;
     private int mountedDisplay = -1;
     private boolean pending, warned;
+    // Observe HDMI hot-plug only for a live, previously docked session.
+    private boolean listening, mountedOnce;
+    private int seenDisplay=-1, reconnectTries;
+    private final Runnable reconnect=new Runnable() {
+        @Override public void run() {
+            if(!listening || !mountedOnce || activity.isFinishing() || activity.isDestroyed() || active()) return;
+            int id=monitor();
+            if(id>=0) {
+                wanted=id;
+                if(activity instanceof GameActivity && ((GameActivity)activity).restoreHdmiAutomatically()) return;
+            }
+            if(--reconnectTries>0) ui.postDelayed(this,1000);
+        }
+    };
+    private void armReconnect() {
+        if(!listening || !mountedOnce) return;
+        ui.removeCallbacks(reconnect);
+        reconnectTries=4;
+        ui.postDelayed(reconnect,650);   // let Samsung finish switching its display mode first
+    }
+    private final DisplayManager.DisplayListener hotplug=new DisplayManager.DisplayListener() {
+        @Override public void onDisplayAdded(int id) {
+            if(id==Display.DEFAULT_DISPLAY) return;
+            seenDisplay=monitor(); armReconnect();
+        }
+        @Override public void onDisplayRemoved(int id) {
+            if(id==Display.DEFAULT_DISPLAY) return;
+            seenDisplay=monitor(); armReconnect();
+        }
+        @Override public void onDisplayChanged(int id) {
+            if(id==Display.DEFAULT_DISPLAY) return;
+            int now=monitor();
+            if(now!=seenDisplay) { seenDisplay=now; armReconnect(); }
+        }
+    };
     private final Runnable thermal = new Runnable() {
         @Override public void run() {
             if(!active() || activity.isFinishing()) return;
@@ -74,20 +109,22 @@ final class RetroDock {
     boolean initial() { return send(); }
     void request(int display) { wanted=display; pending=true; }
     boolean pending() { return pending; }
-    boolean send() {
+    boolean send() { return send(true); }
+    boolean send(boolean showMessage) {
         pending=false;
+        ui.removeCallbacks(reconnect);
         if(active()) return true;
         int id=monitor();
         if(id<0 || bridge==null) {
-            Toast.makeText(activity,"HDMI display unavailable — using phone",Toast.LENGTH_SHORT).show();
+            if(showMessage) Toast.makeText(activity,"HDMI display unavailable — using phone",Toast.LENGTH_SHORT).show();
             return false;
         }
-        boolean ok=Boolean.TRUE.equals(call("mount",new Class<?>[]{View.class,SurfaceView.class,int.class,String.class},root,surface,id,activity.getIntent().getStringExtra("name")==null?"Switch":activity.getIntent().getStringExtra("name")));
+        boolean ok=Boolean.TRUE.equals(call(showMessage?"mount":"mountAutomatic",new Class<?>[]{View.class,SurfaceView.class,int.class,String.class},root,surface,id,activity.getIntent().getStringExtra("name")==null?"Switch":activity.getIntent().getStringExtra("name")));
         if(ok) {
-            mountedDisplay=id;
+            mountedDisplay=id; mountedOnce=true;
             Log.i("RetroStreamDock","Independent Switch presentation: display "+id);
             resume();
-        } else Toast.makeText(activity,"Independent HDMI unavailable — using phone",Toast.LENGTH_LONG).show();
+        } else if(showMessage) Toast.makeText(activity,"Independent HDMI unavailable — using phone",Toast.LENGTH_LONG).show();
         return ok;
     }
     /** Screen-shape settings must use the HDMI picture, not the rotated phone panel. */
@@ -99,9 +136,25 @@ final class RetroDock {
         Display.Mode mode=d.getMode();
         return new android.graphics.Rect(0,0,mode.getPhysicalWidth(),mode.getPhysicalHeight());
     }
-    void resume() { call("resume"); ui.removeCallbacks(thermal); if(active()) ui.postDelayed(thermal,10000); }
-    void stop() { ui.removeCallbacks(thermal); call("stop"); }
+    int displayId() { return active()?mountedDisplay:-1; }
+    void resume() {
+        call("resume");
+        DisplayManager dm=activity.getSystemService(DisplayManager.class);
+        if(!listening && dm!=null) { dm.registerDisplayListener(hotplug,ui); listening=true; }
+        seenDisplay=monitor();
+        if(!active() && seenDisplay>=0) armReconnect();
+        ui.removeCallbacks(thermal); if(active()) ui.postDelayed(thermal,10000);
+    }
+    private void stopListening() {
+        ui.removeCallbacks(reconnect);
+        if(listening) {
+            DisplayManager dm=activity.getSystemService(DisplayManager.class);
+            if(dm!=null) dm.unregisterDisplayListener(hotplug);
+            listening=false;
+        }
+    }
+    void stop() { stopListening(); ui.removeCallbacks(thermal); call("stop"); }
     void rotate() { call("rotate"); }
-    void release() { ui.removeCallbacksAndMessages(null); call("release"); }
+    void release() { stopListening(); ui.removeCallbacksAndMessages(null); call("release"); }
 }
 

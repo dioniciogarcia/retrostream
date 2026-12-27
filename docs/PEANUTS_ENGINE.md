@@ -12,6 +12,10 @@ Existing builds are not automatically rebuilt; the engine may offer a rebuild or
 
 While an HDMI presentation is active, the phone dashboard follows Android's user rotation setting (portrait or landscape). The game surface and its aspect ratio remain based on the external display, and the original handheld orientation request is restored on disconnect. Rotation while docked updates only the phone panel, not the native game session. Test on physical hardware with auto-rotate enabled and with portrait rotation locked; verify the TV keeps its picture and gamepad input, then disconnect and confirm handheld orientation is restored.
 
+## HDMI hot-plug
+
+A Switch session that was previously mounted on HDMI listens for display reconnects while the game is open. Unplugging falls back to its existing phone view; reconnecting automatically transfers that same surface into an independent presentation. The sender waits for the display to settle, retries a bounded number of times, and pauses a running guest until a valid surface is attached on the target display. A game that was already paused remains paused. Background activities and local multiplayer do not initiate a surface transfer. If the monitor refuses a presentation, the game remains on the phone and the manual Restore HDMI output action is still available. The dashboard timer follows the original session rather than resetting on every cable reconnect.
+
 ## RetroStream adaptations
 
 The Java namespace changed to dev.peanuts.app in 0.2.3; internal navigation, migration, performance profile, and independent HDMI hooks are ported to it. Legacy internal activity aliases are kept for continuity; RetroStream remains the only launcher. Device profile ceilings remain opt-in; the explicit Lightweight options action now writes the new frame-generation choice (Off), so it also disables ZeroFG when desired. Upstream frame-generation settings migration remains enabled. The upstream updater, Nextendo account and linked-site features are not enabled here; updates continue through RetroStream's signed beta process.

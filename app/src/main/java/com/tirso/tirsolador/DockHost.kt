@@ -190,7 +190,8 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
                 .setPositiveButton("Cerrar prueba",null).setOnDismissListener { p.dismiss(); test=null }.show()
         } catch(e:RuntimeException) { error(e) }
     }
-    fun mount(content:View, id:Int, title:String=""):Boolean {
+    fun mount(content:View, id:Int, title:String=""):Boolean = mount(content,id,title,true)
+    fun mount(content:View, id:Int, title:String, showError:Boolean):Boolean {
         if(id<0 || !BuildConfig.PHONE) return false
         val d=requireNotNull(getSystemService(DisplayManager::class.java))
             .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
@@ -215,10 +216,11 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
             p?.dismiss()
             (content.parent as? ViewGroup)?.removeView(content)
             fitSwitchVideo(null)
-            ui.post { error(e) }
+            if(showError) ui.post { error(e) }
+            else android.util.Log.w("RetroStreamDock","Automatic HDMI reconnect could not mount",e)
             return false
         }
-        tv=d; game=title; launched=true; started=SystemClock.elapsedRealtime()
+        tv=d; if(started==0L || game!=title) started=SystemClock.elapsedRealtime(); game=title; launched=true
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyPhoneDashboardOrientation()
         if(prefs.getBoolean("black",false)) black() else dashboard()
@@ -501,11 +503,13 @@ private object ControllerPhotos {
 class SwitchDockBridge(private val host:Activity) {
     private val panel=DockPanel(host)
     fun active()=panel.active
-    fun mount(root:View,surface:SurfaceView,id:Int,title:String):Boolean {
+    fun mount(root:View,surface:SurfaceView,id:Int,title:String):Boolean = mountInternal(root,surface,id,title,true)
+    fun mountAutomatic(root:View,surface:SurfaceView,id:Int,title:String):Boolean = mountInternal(root,surface,id,title,false)
+    private fun mountInternal(root:View,surface:SurfaceView,id:Int,title:String,showError:Boolean):Boolean {
         if(panel.active) return panel.displayId==id
         panel.switchVideo(surface)
         (root.parent as? ViewGroup)?.removeView(root)
-        if(panel.mount(root,id,title)) return true
+        if(panel.mount(root,id,title,showError)) return true
         (root.parent as? ViewGroup)?.removeView(root)
         host.setContentView(root)
         host.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

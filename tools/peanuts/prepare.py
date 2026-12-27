@@ -433,7 +433,7 @@ inject("dev/peanuts/companion/Companion.java",
         if(game.getIntent().hasExtra("rs_dock_display")) return false;''')
 inject("dev/peanuts/app/GameActivity.java",
        '    private SurfaceView gameSurface;',
-       '    private RetroDock rsDock;\n    private SurfaceView gameSurface;')
+       '    private RetroDock rsDock;\n    private boolean rsResumeAfterDock;\n    private int rsDockHandoff;\n    private SurfaceView gameSurface;')
 inject("dev/peanuts/app/GameActivity.java",
        '        dev.peanuts.companion.CompanionBeside.attach(this, root, surface, controls);',
        '        if(!getIntent().hasExtra("rs_dock_display")) dev.peanuts.companion.CompanionBeside.attach(this, root, surface, controls);')
@@ -454,8 +454,8 @@ inject("dev/peanuts/app/GameActivity.java",
 inject("dev/peanuts/app/GameActivity.java",
        '        super.onResume();\n        resumedNow = true;',
        '''        super.onResume();
-        if(rsDock!=null && rsDock.pending()) restoreHdmi();
-        resumedNow = true;''')
+        resumedNow = true;
+        if(rsDock!=null) { if(rsDock.pending()) restoreHdmi(); rsDock.resume(); }''')
 inject("dev/peanuts/app/GameActivity.java",
        '        super.onStop();\n    }\n    @Override public void onConfigurationChanged',
        '''        if(rsDock!=null) rsDock.stop();
@@ -503,7 +503,57 @@ inject("dev/peanuts/app/GameActivity.java",
         rsDock.send();
     }
 
+    /**
+     * Reconnect the existing game surface, not the game process. The engine's
+     * pause/resume lifecycle protects a running guest while the window moves.
+     * A game already paused remains paused; automatic resume requires a
+     * valid newly attached surface on the intended display.
+     */
+    boolean restoreHdmiAutomatically() {
+        if(rsDock==null || isFinishing() || isDestroyed() || !resumedNow || !started) return false;
+        if(rsDock.active()) return true;
+        if(dev.peanuts.local.LocalStart.active() || controls.editing() || prewarmCover!=null) return false;
+        releaseGameInput();
+        boolean wasRunning=!paused || rsResumeAfterDock;
+        pause();
+        int handoff=++rsDockHandoff;
+        rsResumeAfterDock=wasRunning;
+        boolean moved=rsDock.send(false);
+        if(wasRunning) ui.postDelayed(() -> {
+            if(rsDockHandoff==handoff) rsResumeAfterDock=false;
+        },4000); // if the surface never arrives, leave normal A/Start-to-resume
+        return moved;
+    }
+
+    private void rsDockSurfaceReady(SurfaceHolder h) {
+        if(!rsResumeAfterDock) return;
+        int handoff=rsDockHandoff;
+        ui.post(() -> {
+            if(handoff!=rsDockHandoff || !rsResumeAfterDock || !resumedNow || !started
+                    || isFinishing() || isDestroyed() || !h.getSurface().isValid()) return;
+            android.view.Display actual=gameSurface.getDisplay();
+            android.view.Display phone=getDisplay();
+            int expected=rsDock.active()?rsDock.displayId():(phone==null?android.view.Display.DEFAULT_DISPLAY:phone.getDisplayId());
+            if(actual==null || actual.getDisplayId()!=expected) return;
+            rsResumeAfterDock=false;
+            if(paused) unpause();
+        });
+    }
+
     /** The in-game panel's Pause */''')
+# New SurfaceHolder callbacks run only after the original native callback.
+inject("dev/peanuts/app/GameActivity.java",
+       '    @Override public void surfaceCreated(SurfaceHolder h) { Native.setSurface(h.getSurface()); }',
+       '    @Override public void surfaceCreated(SurfaceHolder h) { Native.setSurface(h.getSurface()); rsDockSurfaceReady(h); }')
+inject("dev/peanuts/app/GameActivity.java",
+       '    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { Native.setSurface(h.getSurface()); }',
+       '    @Override public void surfaceChanged(SurfaceHolder h, int format, int w, int ht) { Native.setSurface(h.getSurface()); rsDockSurfaceReady(h); }')
+inject("dev/peanuts/app/GameActivity.java",
+       '    private void unpause() {\n        if (!paused) return;',
+       '    private void unpause() {\n        rsResumeAfterDock=false;\n        if (!paused) return;')
+inject("dev/peanuts/app/GameActivity.java",
+       '        resumedNow = false;\n        if (usbPads != null)',
+       '        resumedNow = false;\n        rsResumeAfterDock=false;\n        if (usbPads != null)')
 inject("dev/peanuts/app/InGamePanel.java",
        '        rows.add(new GameMenu.Item("play", "Back to the game", false, () -> menu.close(null)));',
        '''        rows.add(new GameMenu.Item("play", "Back to the game", false, () -> menu.close(null)));
