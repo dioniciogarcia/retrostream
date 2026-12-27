@@ -462,6 +462,18 @@ inject("dev/peanuts/app/GameActivity.java",
         super.onStop();
     }
     @Override public void onConfigurationChanged''')
+# The native host is still on the phone. While its content is presented on HDMI,
+# the phone orientation belongs exclusively to RetroStream's dashboard.
+inject("dev/peanuts/app/GameActivity.java",
+       '    private void fitOrientation() {',
+       '''    private void fitOrientation() {
+        if(rsDock!=null && rsDock.active()) return;''')
+inject("dev/peanuts/app/GameActivity.java",
+       '            android.graphics.Rect b = getWindowManager().getCurrentWindowMetrics().getBounds();\n            String shape = ScreenShape.ratio(b.width(), b.height(), orientationFixed());',
+       '''            android.graphics.Rect b = rsDock==null ? null : rsDock.pictureBounds();
+            boolean hdmiShape = b!=null;
+            if(b==null) b = getWindowManager().getCurrentWindowMetrics().getBounds();
+            String shape = ScreenShape.ratio(b.width(), b.height(), !hdmiShape && orientationFixed());''')
 inject("dev/peanuts/app/GameActivity.java",
        '        dev.peanuts.screens.TvPicture.fit(this);   // the game moved to a TV or back to the device\'s screen (#358)',
        '''        if(rsDock!=null && rsDock.active()) rsDock.rotate(); else dev.peanuts.screens.TvPicture.fit(this);''')

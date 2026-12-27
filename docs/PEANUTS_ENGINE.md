@@ -8,6 +8,10 @@ Open RetroStream → Switch settings → Build kits. The upstream signed .pnk ma
 
 Existing builds are not automatically rebuilt; the engine may offer a rebuild or shader update when compatibility requires it. Code-modified builds may require rebuilding. Back up important saves, and install over the previous beta without uninstalling. Runtime testing is still needed on physical devices.
 
+## Independent dock orientation
+
+While an HDMI presentation is active, the phone dashboard follows Android's user rotation setting (portrait or landscape). The game surface and its aspect ratio remain based on the external display, and the original handheld orientation request is restored on disconnect. Rotation while docked updates only the phone panel, not the native game session. Test on physical hardware with auto-rotate enabled and with portrait rotation locked; verify the TV keeps its picture and gamepad input, then disconnect and confirm handheld orientation is restored.
+
 ## RetroStream adaptations
 
 The Java namespace changed to dev.peanuts.app in 0.2.3; internal navigation, migration, performance profile, and independent HDMI hooks are ported to it. Legacy internal activity aliases are kept for continuity; RetroStream remains the only launcher. Device profile ceilings remain opt-in; the explicit Lightweight options action now writes the new frame-generation choice (Off), so it also disables ZeroFG when desired. Upstream frame-generation settings migration remains enabled. The upstream updater, Nextendo account and linked-site features are not enabled here; updates continue through RetroStream's signed beta process.

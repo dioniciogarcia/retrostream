@@ -145,7 +145,7 @@ open class GameActivity : AppCompatActivity() {
         config = Presets.forConsole(this, console, gameTitle, intent.getStringExtra("gameid"))
         screenMode = config.screenMode
         aspect = config.aspect
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if(!dock.active) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
         // TVs: ask for "game mode" / ALLM (no picture processing, much less input delay).
         if (android.os.Build.VERSION.SDK_INT >= 30) window.setPreferMinimalPostProcessing(true)
@@ -640,6 +640,8 @@ open class GameActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         hideSystemBars()
+        // The monitor's game layout is independent of the phone dashboard rotation.
+        if(dock.active) { dock.rotate(); return }
         // DS "turns with the phone": switch the screen layout live (the game keeps running).
         val turn = turnFor(newConfig) ?: return
         if (turn == currentTurn) return
@@ -659,7 +661,7 @@ open class GameActivity : AppCompatActivity() {
 
     private fun turnFor(c: android.content.res.Configuration): String? {
         if (config.rotateLayouts.isEmpty()) return null
-        return if (c.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
+        return if (!dock.active && c.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) "portrait" else "landscape"
     }
 
     // ------------------------------------------------------------------ physical controllers

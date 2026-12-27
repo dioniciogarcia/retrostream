@@ -2239,7 +2239,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {if(dockPanel!=null)dockPanel.release();drive.detach(driveListener);inputManager.unregisterInputDeviceListener(inputListener);artCancel.set(true); artwork.close(); if (isFinishing() && embedded == null && dockPanel==null) { drive.releaseAll(); TemporaryRoms.purge(getApplicationContext()); } super.onDestroy(); }
     private final Runnable syncRedraw=()->{if(!isFinishing()&&root!=null&&page!=null&&!page.equals("welcome")&&!page.equals("loading")){rememberLibrary();library=new Library(this);render();}};
     @Override protected void onPause(){Sync.unwatch(syncRedraw);cancelPending();super.onPause();}
-    @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(dockPanel!=null)dockPanel.rotate();if(root!=null)render();}
+    @Override public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);if(dockPanel!=null)dockPanel.rotate();if(!dockedTV()&&root!=null)render();}
     @Override protected void onStart(){super.onStart();if(dockPanel!=null)dockPanel.resume();if(drive!=null)drive.appVisible(true);}
     @Override protected void onStop(){
         if(dockPanel!=null)dockPanel.stop();

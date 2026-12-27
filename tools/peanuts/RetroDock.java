@@ -26,6 +26,7 @@ final class RetroDock {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Object bridge;
     private int wanted;
+    private int mountedDisplay = -1;
     private boolean pending, warned;
     private final Runnable thermal = new Runnable() {
         @Override public void run() {
@@ -83,10 +84,20 @@ final class RetroDock {
         }
         boolean ok=Boolean.TRUE.equals(call("mount",new Class<?>[]{View.class,SurfaceView.class,int.class,String.class},root,surface,id,activity.getIntent().getStringExtra("name")==null?"Switch":activity.getIntent().getStringExtra("name")));
         if(ok) {
+            mountedDisplay=id;
             Log.i("RetroStreamDock","Independent Switch presentation: display "+id);
             resume();
         } else Toast.makeText(activity,"Independent HDMI unavailable — using phone",Toast.LENGTH_LONG).show();
         return ok;
+    }
+    /** Screen-shape settings must use the HDMI picture, not the rotated phone panel. */
+    android.graphics.Rect pictureBounds() {
+        if(!active()) return null;
+        DisplayManager dm=activity.getSystemService(DisplayManager.class);
+        Display d=dm==null ? null : dm.getDisplay(mountedDisplay);
+        if(d==null || !d.isValid()) return null;
+        Display.Mode mode=d.getMode();
+        return new android.graphics.Rect(0,0,mode.getPhysicalWidth(),mode.getPhysicalHeight());
     }
     void resume() { call("resume"); ui.removeCallbacks(thermal); if(active()) ui.postDelayed(thermal,10000); }
     void stop() { ui.removeCallbacks(thermal); call("stop"); }

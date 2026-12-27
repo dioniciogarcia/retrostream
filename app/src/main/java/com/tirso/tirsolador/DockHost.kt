@@ -2,6 +2,7 @@ package com.tirso.tirsolador
 
 import android.app.*
 import android.content.*
+import android.content.pm.ActivityInfo
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
@@ -45,6 +46,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
     private var manualOff=false
     private var switchSurface: SurfaceView? = null
     private var mountedContent: View? = null
+    private var handheldOrientation: Int? = null
     private var lastSurfaceSize = ""
     private var listening=false
     private var dialog:AlertDialog?=null
@@ -218,8 +220,23 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         }
         tv=d; game=title; launched=true; started=SystemClock.elapsedRealtime()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyPhoneDashboardOrientation()
         if(prefs.getBoolean("black",false)) black() else dashboard()
         return true
+    }
+    // A Presentation owns the HDMI window; the Activity owns only the phone panel.
+    // Respect Android's rotation lock and use the existing portrait/landscape layouts.
+    private fun applyPhoneDashboardOrientation() {
+        if(!active) return
+        if(handheldOrientation==null) handheldOrientation=host.requestedOrientation
+        if(host.requestedOrientation!=ActivityInfo.SCREEN_ORIENTATION_FULL_USER)
+            host.requestedOrientation=ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+    }
+    private fun restoreHandheldOrientation() {
+        val previous=handheldOrientation ?: return
+        handheldOrientation=null
+        if(!host.isFinishing && !host.isDestroyed && host.requestedOrientation!=previous)
+            host.requestedOrientation=previous
     }
     fun rotate() { if((active || preview) && !dark) dashboard() }
     fun resume() {
@@ -231,7 +248,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         }
         output?.let { p ->
             if(!p.display.isValid) mountedContent?.let { restore(it) }
-            else try { p.show(); fitSwitchVideo(p.display) }
+            else try { p.show(); fitSwitchVideo(p.display); applyPhoneDashboardOrientation() }
             catch(e:RuntimeException) { mountedContent?.let { restore(it) }; if(!host.isFinishing) error(e) }
         }
         if((active || preview) && !dark) { ui.removeCallbacks(tick); ui.post(tick); schedule() }
@@ -248,6 +265,7 @@ internal class DockPanel(private val host:Activity) : ContextWrapper(host) {
         dialog?.dismiss(); dialog=null
         val p=output; output=null; mountedContent=null
         p?.dismiss()
+        restoreHandheldOrientation()
         ui.removeCallbacksAndMessages(null)
         if(launched) {
             launched=false; dark=false; brightness(-1f)
