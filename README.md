@@ -1,5 +1,18 @@
 # RetroStream
 
+## RetroStream 1.1.0 Enhanced — edición estable para teléfonos
+
+[Descargar versión estable](https://github.com/dioniciogarcia/retrostream/releases/latest) · [Versión original para TV](https://github.com/dioniciogarcia/retrostream/releases/tag/latest)
+
+- Motor integrado Peanuts Native 0.2.3 con soporte para kits firmados, biblioteca Switch y perfiles de rendimiento por dispositivo.
+- Modo Dock HDMI: salida independiente, panel del teléfono adaptable a la orientación y reconexión automática.
+- Actualizaciones: Ajustes → Aplicación → Buscar actualizaciones; comprobación silenciosa diaria al entrar en la biblioteca. Android solicita confirmación antes de instalar.
+- Instalar el APK de teléfono encima de la versión de prueba Enhanced, sin desinstalar: se conserva la firma y el identificador interno `com.tirso.retrostream.phone.beta`. La edición TV anterior es independiente.
+- La versión pública no contiene credenciales privadas de Telegram. Configura tu API hash en el dispositivo si aún no está guardado. No se incluyen juegos, claves ni firmware.
+- Las fuentes del motor integrado y las licencias correspondientes se distribuyen en los archivos de cada versión Enhanced.
+
+## Edición TV anterior
+
 Aplicación nativa para Android TV: biblioteca de Telegram/TirsoDrive y emulación dentro del mismo APK. Android 8 o posterior; ARM de 32/64 bits y x86 de 32/64 bits.
 
 ## Versión 1.0.1

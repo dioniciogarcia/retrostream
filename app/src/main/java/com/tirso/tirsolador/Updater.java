@@ -22,7 +22,8 @@ import org.json.JSONObject;
 /** Self-update from this project's own GitHub release ("latest"). Downloads only from the repository's release address and checks size and SHA-256 before installing. */
 final class Updater {
     static final String REPO = "dioniciogarcia/retrostream";
-    static final String API = "https://api.github.com/repos/" + REPO + "/releases/tags/latest";
+    static final String API = "https://api.github.com/repos/" + REPO + (BuildConfig.PHONE ? "/releases?per_page=30" : "/releases/tags/latest");
+    static final String ENHANCED_CHANNEL = "channel:retrostream-enhanced";
     static final String ALLOWED_PREFIX = "https://github.com/" + REPO + "/releases/download/";
     static final String ASSET = BuildConfig.PHONE ? "RetroStream-phone.apk" : "RetroStream.apk";
     static final String ACTION = "com.tirso.tirsolador.UPDATE_STATUS";
@@ -37,7 +38,6 @@ final class Updater {
 
     /** Asks GitHub which build is the newest. */
     static Info check() throws IOException {
-        if(BuildConfig.APPLICATION_ID.endsWith(".phone.beta"))throw new IOException("Private beta: install the next signed beta APK from your GitHub draft.");
         HttpURLConnection c = (HttpURLConnection) new URL(API).openConnection();
         c.setConnectTimeout(20000);
         c.setReadTimeout(20000);
@@ -50,7 +50,23 @@ final class Updater {
             if (code != 200) throw new IOException(T.t("GitHub respondió con el error ") + code);
             String body;
             try (InputStream in = c.getInputStream()) { body = new String(readAll(in, 4 * 1024 * 1024), StandardCharsets.UTF_8); }
-            JSONObject release = new JSONObject(body);
+            if (!BuildConfig.PHONE) return parseRelease(new JSONObject(body));
+            JSONArray releases = new JSONArray(body);
+            Info newest = null;
+            for (int i=0; i<releases.length(); i++) {
+                JSONObject r = releases.getJSONObject(i);
+                if (r.optBoolean("draft") || r.optBoolean("prerelease") || !r.optString("tag_name").startsWith("enhanced-") || !r.optString("body").contains(ENHANCED_CHANNEL)) continue;
+                Info candidate = parseRelease(r);
+                if (newest == null || candidate.build > newest.build) newest = candidate;
+            }
+            if (newest == null) throw new IOException(T.t("Todavía no hay una versión publicada en GitHub"));
+            return newest;
+        } catch (org.json.JSONException e) {
+            throw new IOException(T.t("Respuesta de GitHub no válida"));
+        } finally { c.disconnect(); }
+    }
+
+    private static Info parseRelease(JSONObject release) throws IOException, org.json.JSONException {
             String notes = release.optString("body", "");
             Info info = new Info();
             Matcher b = Pattern.compile("build:(\\d+)").matcher(notes);
@@ -58,7 +74,7 @@ final class Updater {
             info.build = Integer.parseInt(b.group(1));
             Matcher s = Pattern.compile("([0-9a-fA-F]{64})\\s+\\*?" + Pattern.quote(ASSET)).matcher(notes);
             if (s.find()) info.sha = s.group(1).toLowerCase(java.util.Locale.ROOT);
-            info.notes = notes.split("<!-- checksums -->")[0].replaceAll("build:\\d+", "").trim();
+            info.notes = notes.split("<!-- checksums -->")[0].replaceAll("build:\\d+", "").replace(ENHANCED_CHANNEL, "").trim();
             JSONArray assets = release.optJSONArray("assets");
             for (int i = 0; assets != null && i < assets.length(); i++) {
                 JSONObject a = assets.getJSONObject(i);
@@ -66,10 +82,8 @@ final class Updater {
             }
             if (info.url.isEmpty()) throw new IOException(T.t("La versión publicada no incluye el APK"));
             if (info.sha.isEmpty()) throw new IOException(T.t("La versión publicada no incluye su suma de verificación"));
+            if (info.size <= 0 || !info.url.startsWith(ALLOWED_PREFIX)) throw new IOException(T.t("Dirección de descarga no permitida"));
             return info;
-        } catch (org.json.JSONException e) {
-            throw new IOException(T.t("Respuesta de GitHub no válida"));
-        } finally { c.disconnect(); }
     }
 
     /** Downloads the APK and verifies it. Returns the verified file. */
@@ -115,6 +129,8 @@ final class Updater {
 
     /** Hands the verified APK to Android's installer; the result arrives in UpdateReceiver. */
     static void install(Context context, File apk) throws IOException {
+        // Android enforces update signing as well; do an explicit preflight so no unrelated APK reaches the installer.
+        verifyUpdateIdentity(context, apk);
         PackageInstaller installer = context.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(context.getPackageName());
@@ -130,6 +146,23 @@ final class Updater {
             PendingIntent pending = PendingIntent.getBroadcast(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
             session.commit(pending.getIntentSender());
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void verifyUpdateIdentity(Context context, File apk) throws IOException {
+        android.content.pm.PackageManager pm=context.getPackageManager();
+        int flags=android.os.Build.VERSION.SDK_INT>=28 ? android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES : android.content.pm.PackageManager.GET_SIGNATURES;
+        android.content.pm.PackageInfo incoming=pm.getPackageArchiveInfo(apk.getAbsolutePath(),flags);
+        if(incoming==null || !context.getPackageName().equals(incoming.packageName)) throw new IOException("APK package mismatch");
+        try {
+            android.content.pm.PackageInfo installed=pm.getPackageInfo(context.getPackageName(),flags);
+            long next=android.os.Build.VERSION.SDK_INT>=28 ? incoming.getLongVersionCode() : incoming.versionCode;
+            long current=android.os.Build.VERSION.SDK_INT>=28 ? installed.getLongVersionCode() : installed.versionCode;
+            if(next<=current) throw new IOException("Update is not newer than the installed version");
+            android.content.pm.Signature[] a=android.os.Build.VERSION.SDK_INT>=28 ? (incoming.signingInfo==null?null:incoming.signingInfo.getApkContentsSigners()) : incoming.signatures;
+            android.content.pm.Signature[] b=android.os.Build.VERSION.SDK_INT>=28 ? (installed.signingInfo==null?null:installed.signingInfo.getApkContentsSigners()) : installed.signatures;
+            if(a==null || b==null || a.length==0 || !java.util.Arrays.equals(a,b)) throw new IOException("Update signing certificate mismatch");
+        } catch(android.content.pm.PackageManager.NameNotFoundException e) { throw new IOException("Installed app identity unavailable",e); }
     }
 
     private static byte[] readAll(InputStream in, int max) throws IOException {

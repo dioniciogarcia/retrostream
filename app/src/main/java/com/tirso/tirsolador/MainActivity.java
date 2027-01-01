@@ -2055,7 +2055,6 @@ public class MainActivity extends Activity {
         },"crash-report").start();
     }
     private void checkUpdates(){
-        if(getPackageName().endsWith(".phone.beta")){new AlertDialog.Builder(this).setTitle("RetroStream Beta").setMessage(T.english()?"Private beta: install the next signed APK over this app. Your data is preserved.":"Beta privada: instala el siguiente APK firmado sobre esta app. Se conservan tus datos.").setPositiveButton("OK",null).show();return;}
         if (getPackageName().endsWith(".dock6")) { Toast.makeText(this,"RetroStream Dock 6",Toast.LENGTH_SHORT).show(); return; }
         Toast.makeText(this,T.t("Buscando actualizaciones…"),Toast.LENGTH_SHORT).show();
         new Thread(()->{

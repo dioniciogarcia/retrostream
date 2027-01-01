@@ -154,6 +154,7 @@ class PhoneActivity : Activity() {
         render()
         startPolling()
         Sync.watch(this, syncRedraw)
+        if (page == "home" && intent?.hasExtra("play_game") != true && System.currentTimeMillis() - getSharedPreferences("rs_updates", MODE_PRIVATE).getLong("checked", 0L) >= 24L * 60 * 60 * 1000) checkUpdates(true)
     }
     private val syncRedraw = Runnable { if (!isFinishing) { library = Library(this); render() } }
     override fun onPause() { Sync.unwatch(syncRedraw); stopPolling(); super.onPause() }
@@ -1319,19 +1320,24 @@ class PhoneActivity : Activity() {
         }
     }
     // ------------------------------------------------------------------ updates, shown over the phone's own screens
-    private fun checkUpdates() {
-        if (packageName.endsWith(".phone.beta")) { AlertDialog.Builder(this).setTitle("RetroStream Beta").setMessage(if (T.english()) "Private beta: install the next signed APK over this app. Your data is preserved." else "Beta privada: instala el siguiente APK firmado sobre esta app. Se conservan tus datos.").setPositiveButton("OK", null).show(); return }
+    private var updateChecking = false
+    private fun checkUpdates(quiet: Boolean = false) {
+        if (updateChecking) return
         if (packageName.endsWith(".dock6")) {
             toast("RetroStream Dock · Las actualizaciones de prueba se instalan por separado.")
             return
         }
-        Toast.makeText(this, T.t("Buscando actualizaciones…"), Toast.LENGTH_SHORT).show()
+        updateChecking = true
+        if (!quiet) Toast.makeText(this, T.t("Buscando actualizaciones…"), Toast.LENGTH_SHORT).show()
         Thread {
             try {
                 val info = Updater.check()
                 runOnUiThread {
-                    if (isFinishing) return@runOnUiThread
+                    updateChecking = false
+                    if (isFinishing || isDestroyed || (quiet && (page != "home" || !hasWindowFocus()))) return@runOnUiThread
+                    getSharedPreferences("rs_updates", MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis()).apply()
                     if (info.build <= BuildConfig.VERSION_CODE) {
+                        if (quiet) return@runOnUiThread
                         AlertDialog.Builder(this).setTitle(T.t("Actualizaciones")).setMessage(T.t("Ya tienes la última versión (build ") + BuildConfig.VERSION_CODE + ").").setPositiveButton(T.t("Cerrar"), null).show()
                         return@runOnUiThread
                     }
@@ -1340,7 +1346,7 @@ class PhoneActivity : Activity() {
                         .setPositiveButton(T.t("Actualizar ahora")) { _, _ -> startUpdate(info) }.setNegativeButton(T.t("Más tarde"), null).show()
                 }
             } catch (e: Exception) {
-                runOnUiThread { AlertDialog.Builder(this).setTitle(T.t("Actualizaciones")).setMessage(T.t("No se pudo comprobar: ") + e.message).setPositiveButton(T.t("Cerrar"), null).show() }
+                runOnUiThread { updateChecking = false; if (!quiet && !isFinishing && !isDestroyed) AlertDialog.Builder(this).setTitle(T.t("Actualizaciones")).setMessage(T.t("No se pudo comprobar: ") + e.message).setPositiveButton(T.t("Cerrar"), null).show() }
             }
         }.start()
     }
@@ -1799,7 +1805,7 @@ class PhoneActivity : Activity() {
         row(st, T.t("Espacio usado"), T.t("Descargas, portadas, partidas · liberar espacio"), "s_space", 0xFF22C55E.toInt()) { GameMenu.storage(this, drive, menuHost) }
 
         val ap = group(col, T.t("Aplicación"))
-        row(ap, T.t("Actualizaciones"), if(packageName.endsWith(".phone.beta")) "Beta · GitHub" else T.t("Buscar e instalar la última versión"), "s_update", 0xFF7A4DFF.toInt()) { checkUpdates() }
+        row(ap, if(T.english()) "Check for updates" else "Buscar actualizaciones", T.t("Buscar e instalar la última versión"), "s_update", 0xFF7A4DFF.toInt()) { checkUpdates() }
         row(ap, T.t("Informe de problemas"), T.t("Qué registró Android si un juego falla"), "s_report", 0xFFFF9A2E.toInt()) { openEmbedded("settings", "report") }
         row(ap, T.t("Licencias y créditos"), T.t("Motores, fuentes y bases de datos"), "s_lic", 0xFF4DB36B.toInt()) { openEmbedded("settings", "licenses") }
         row(ap, "RetroStream", BuildConfig.VERSION_NAME + " · build " + BuildConfig.VERSION_CODE, "s_about", 0xFF2AA8FF.toInt()) { }
